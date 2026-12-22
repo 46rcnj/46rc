@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Driver Check-in</title>
+<style>
+  :root {
+    --bg:#0b0d10; --panel:#15181d; --panel-2:#1d2128; --text:#f5f6f7; --muted:#9aa3ad;
+    --border:#2a3038; --accent:#e11d48; --accent-soft:rgba(225,29,72,.15); --ok:#22c55e; --danger:#f87171; --r:16px;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--text); font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:16px 16px calc(32px + env(safe-area-inset-bottom)); min-height:100%; }
+  .bar { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+  .bar .event { flex:1; min-width:0; }
+  .event-name { font-weight:800; font-size:1.15rem; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .event-meta { color:var(--muted); font-size:.85rem; }
+  .pill { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:3px 9px; border-radius:99px; background:var(--accent-soft); color:var(--accent); }
+  h1 { font-size:clamp(1.6rem, 5vw, 2.3rem); margin:0 0 6px; line-height:1.1; }
+  h2 { font-size:1.05rem; margin:22px 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:700; }
+  p.lead { color:var(--muted); margin:0 0 18px; }
+  input, select, textarea {
+    width:100%; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--border);
+    border-radius:12px; padding:14px; outline:none;
+  }
+  input:focus, select:focus, textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  label.field { display:block; color:var(--muted); font-size:.85rem; margin-bottom:12px; }
+  label.field > * { margin-top:5px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:12px; padding:14px 20px; min-height:52px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+  button.icon { min-height:44px; padding:8px 12px; background:transparent; color:var(--muted); border:1px solid var(--border); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  .search-input { font-size:1.4rem; padding:18px; border-radius:14px; }
+  .results { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+  .result { display:flex; align-items:center; gap:14px; width:100%; text-align:left; background:var(--panel); color:var(--text);
+            border:1px solid var(--border); border-radius:14px; padding:10px 14px; font-weight:600; min-height:70px; }
+  .result.top { border-color:var(--accent); }
+  .result .who { flex:1; min-width:0; }
+  .result .nm { font-size:1.15rem; }
+  .result .sub { font-size:.82rem; color:var(--muted); font-weight:500; }
+  .result .sub.saved { color:var(--ok); }
+  .result kbd { font:600 .75rem/1 inherit; color:var(--accent); border:1px solid var(--accent); border-radius:6px; padding:4px 6px; }
+  .avatar { width:50px; height:50px; border-radius:50%; object-fit:cover; background:var(--panel-2); flex:none;
+            display:grid; place-items:center; font-weight:800; color:var(--muted); }
+  .hint { color:var(--muted); font-size:.9rem; margin-top:16px; }
+  .profile-top { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  .photo { width:150px; height:150px; border-radius:20px; object-fit:cover; background:var(--panel); border:2px dashed var(--border);
+           display:grid; place-items:center; color:var(--muted); font-size:.85rem; text-align:center; flex:none; }
+  img.photo { border-style:solid; border-color:var(--accent); }
+  .photo-actions { display:flex; flex-direction:column; gap:8px; }
+  .photo-actions button, .photo-actions label.btn { min-height:46px; padding:10px 16px; }
+  label.btn { display:inline-flex; align-items:center; justify-content:center; font-weight:700; border-radius:12px; cursor:pointer;
+              border:1px solid var(--border); }
+  .liverc-note { color:var(--muted); font-size:.82rem; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
+  @media (max-width:520px) { .grid2 { grid-template-columns:1fr; } }
+  .class-row { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:4px 14px; margin-bottom:8px; }
+  .class-row.on { border-color:var(--accent); }
+  .class-row label.toggle { display:flex; align-items:center; gap:12px; min-height:54px; font-weight:700; cursor:pointer; }
+  .class-row input[type=checkbox] { width:24px; height:24px; accent-color:var(--accent); flex:none; }
+  .class-row select { margin:0 0 12px; }
+  .actions { display:flex; gap:10px; margin-top:20px; }
+  .actions > button { flex:1; }
+  .msg { min-height:1.4em; margin:10px 0 0; color:var(--muted); }
+  .msg.error { color:var(--danger); }
+  .center { text-align:center; padding-top:12vh; }
+  .big-clock { font-size:3rem; font-weight:800; margin:18px 0 4px; font-variant-numeric:tabular-nums; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--r); padding:18px; }
+  .done-card { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  .done-card .photo { width:130px; height:130px; }
+  .done-list { margin:10px 0 0; padding:0; list-style:none; }
+  .done-list li { padding:6px 0; border-top:1px solid var(--border); }
+  .check { color:var(--ok); font-size:3rem; line-height:1; }
+  .hidden { display:none !important; }
+
+  /* camera */
+  dialog { border:0; padding:0; background:transparent; color:var(--text); max-width:100vw; max-height:100vh; }
+  dialog::backdrop { background:rgba(0,0,0,.85); }
+  .cam { width:min(92vw, 560px); background:var(--panel); border-radius:20px; padding:14px; }
+  .cam-stage { position:relative; width:100%; aspect-ratio:1; border-radius:14px; overflow:hidden; background:#000; }
+  .cam-stage video, .cam-stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .cam-stage video.mirror { transform:scaleX(-1); }
+  .cam-guide { position:absolute; inset:12% 18% 6%; border:3px solid rgba(255,255,255,.55); border-radius:50% 50% 46% 46%; pointer-events:none; }
+  .countdown { position:absolute; inset:0; display:grid; place-items:center; font-size:7rem; font-weight:900; color:#fff; text-shadow:0 4px 30px rgba(0,0,0,.6); }
+  .cam-row { display:flex; gap:10px; margin-top:12px; }
+  .cam-row > * { flex:1; }
+  .cam-msg { color:var(--muted); font-size:.9rem; margin:10px 2px 0; }
+  .bg-toggle { display:flex; align-items:center; gap:10px; margin-top:12px; font-weight:600; cursor:pointer; }
+  .bg-toggle input { width:22px; height:22px; accent-color:var(--accent); }
+  .cam-stage img.checker, img.photo.checker { background:repeating-conic-gradient(#2a3038 0 25%, #1d2128 0 50%) 0 0/24px 24px; }
+</style>
+</head>
+<body>
+<main>
+  <!-- ===== Header (shown when an event is open) ===== -->
+  <div id="eventBar" class="bar hidden">
+    <div class="event">
+      <div class="event-name" id="evName"></div>
+      <div class="event-meta"><span id="evMeta"></span></div>
+    </div>
+    <span class="pill" id="evType"></span>
+    <select id="evPicker" class="hidden" style="width:auto"></select>
+    <button class="icon" id="fsBtn" title="Full screen">⛶</button>
+  </div>
+
+  <!-- ===== Closed ===== -->
+  <section id="screenClosed" class="center hidden">
+    <h1>Driver check-in is closed</h1>
+    <p class="lead" id="closedNext">Check back when the next event opens.</p>
+    <div class="big-clock" id="clock"></div>
+    <p class="hint" id="closedErr"></p>
+  </section>
+
+  <!-- ===== Search ===== -->
+  <section id="screenSearch" class="hidden">
+    <h1>Find your name</h1>
+    <p class="lead">Type your name as it appears in LiveRC, then press Enter or tap your name.</p>
+    <input id="search" class="search-input" type="search" placeholder="e.g. Eugene Lamont" autocomplete="off"
+           autocapitalize="words" spellcheck="false" enterkeyhint="go">
+    <div id="results" class="results"></div>
+    <p class="hint" id="searchHint">Can't find yourself? Try just your last name. Names come from LiveRC — if you're not listed, see the race director.</p>
+  </section>
+
+  <!-- ===== Profile ===== -->
+  <section id="screenProfile" class="hidden">
+    <div class="profile-top">
+      <div id="photoBox" class="photo">No photo yet</div>
+      <div style="flex:1; min-width:200px">
+        <h1 id="pName"></h1>
+        <div class="liverc-note">Name as listed in LiveRC</div>
+        <div class="photo-actions" style="margin-top:12px; flex-direction:row; flex-wrap:wrap">
+          <button id="camBtn" type="button">📷 Take headshot</button>
+          <label class="btn" for="photoFile">Upload photo</label>
+          <input id="photoFile" type="file" accept="image/*" capture="user" class="hidden">
+        </div>
+      </div>
+    </div>
+
+    <form id="profileForm" autocomplete="off">
+      <h2>About you</h2>
+      <div class="grid2">
+        <label class="field">Hometown<input id="pHometown" maxlength="80" autocapitalize="words" placeholder="e.g. Upper Darby"></label>
+        <label class="field">State<input id="pState" list="states" maxlength="40" autocapitalize="words" placeholder="e.g. Pennsylvania"></label>
+      </div>
+      <label class="field">Sponsors<textarea id="pSponsors" rows="2" maxlength="300" placeholder="Separate with commas"></textarea></label>
+
+      <h2 id="classesTitle">Classes you're running</h2>
+      <div id="classList"></div>
+      <p class="hint hidden" id="noClasses">No classes have been set up for this event yet.</p>
+
+      <div class="actions">
+        <button type="button" class="ghost" id="backBtn">Back</button>
+        <button type="submit" id="saveBtn">Save</button>
+      </div>
+      <p id="saveMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- ===== Done ===== -->
+  <section id="screenDone" class="hidden">
+    <div class="check">✓</div>
+    <h1>You're checked in!</h1>
+    <p class="lead">Here's what we have for you.</p>
+    <div class="card">
+      <div class="done-card">
+        <div id="dPhoto" class="photo">No photo</div>
+        <div style="flex:1; min-width:200px">
+          <div style="font-size:1.4rem; font-weight:800" id="dName"></div>
+          <div class="event-meta" id="dHome"></div>
+          <div class="event-meta" id="dSponsors"></div>
+        </div>
+      </div>
+      <ul class="done-list" id="dClasses"></ul>
+    </div>
+    <div class="actions"><button id="doneBtn">Done — next driver</button></div>
+    <p class="hint" id="doneHint"></p>
+  </section>
+</main>
+
+<datalist id="states"></datalist>
+
+<!-- ===== Camera ===== -->
+<dialog id="camDialog">
+  <div class="cam">
+    <div class="cam-stage">
+      <video id="camVideo" class="mirror" playsinline muted autoplay></video>
+      <img id="camShot" class="hidden" alt="">
+      <div class="cam-guide" id="camGuide"></div>
+      <div class="countdown hidden" id="countdown"></div>
+    </div>
+    <select id="camSelect" class="hidden" style="margin-top:10px"></select>
+    <div class="cam-row" id="camLive">
+      <button type="button" class="ghost" id="camCancel">Cancel</button>
+      <button type="button" id="camSnap">Take photo</button>
+    </div>
+    <div class="hidden" id="camReview">
+      <label class="bg-toggle"><input type="checkbox" id="bgToggle" checked> Remove background</label>
+      <div class="cam-row">
+        <button type="button" class="ghost" id="camRetake">Retake</button>
+        <button type="button" id="camUse">Use this photo</button>
+      </div>
+    </div>
+    <p class="cam-msg" id="camMsg">Line your face up inside the oval. Photo is taken after a 3-second countdown.</p>
+  </div>
+</dialog>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+// ▼▼ Paste your values from Supabase → Project Settings → API (same as admin.html) ▼▼
+  const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
+// ▲▲ Never use the service_role / secret key here ▲▲
+
+// The kiosk is always "public": never reuse an admin login from the same browser.
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const BUCKET = 'headshots';
+const IDLE_MS = 120000;        // return to search after 2 min of no activity
+const DONE_MS = 20000;         // auto-return from the confirmation screen
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const titleCase = (s) => (s || '').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const fullName = (first, last) => titleCase([first, last].filter(Boolean).join(' '));
+const initials = (first, last) => ((first || '')[0] || '') + ((last || '')[0] || '');
+const photoUrl = (path) => path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : '';
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const fmtDateTime = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const setMsg = (el, text, err = false) => { el.textContent = text || ''; el.classList.toggle('error', !!err); };
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+const STATES = ['Alabama','Alaska','Arizona','Arkansas','California','Colorado','Connecticut','Delaware','District of Columbia','Florida','Georgia','Hawaii','Idaho','Illinois','Indiana','Iowa','Kansas','Kentucky','Louisiana','Maine','Maryland','Massachusetts','Michigan','Minnesota','Mississippi','Missouri','Montana','Nebraska','Nevada','New Hampshire','New Jersey','New Mexico','New York','North Carolina','North Dakota','Ohio','Oklahoma','Oregon','Pennsylvania','Rhode Island','South Carolina','South Dakota','Tennessee','Texas','Utah','Vermont','Virginia','Washington','West Virginia','Wisconsin','Wyoming'];
+$('states').append(...STATES.map((s) => h('option', { value: s })));
+
+// ---------- screens ----------
+let screen = '';
+function show(name) {
+  screen = name;
+  for (const s of ['Closed', 'Search', 'Profile', 'Done']) $('screen' + s).classList.toggle('hidden', s.toLowerCase() !== name);
+  $('eventBar').classList.toggle('hidden', name === 'closed');
+  clearTimeout(doneTimer);
+  if (name === 'search') { $('search').value = ''; $('results').replaceChildren(); setTimeout(() => $('search').focus(), 50); }
+  window.scrollTo(0, 0); bumpIdle();
+}
+
+// ---------- event open / closed (uses the server's clock) ----------
+let offset = 0, event = null, eventClasses = [], brands = [], preciseTimer = null;
+const serverNow = () => Date.now() + offset;
+
+async function refreshStatus() {
+  const { data, error } = await sb.rpc('kiosk_status');
+  if (error) { if (!event) { show('closed'); setMsg($('closedErr'), 'Can’t reach the server: ' + error.message, true); } return; }
+  setMsg($('closedErr'), '');
+  offset = Date.parse(data.now) - Date.now();
+  clearTimeout(preciseTimer);
+
+  if (!data.open.length) {
+    event = null;
+    $('closedNext').textContent = data.next
+      ? `Next: ${data.next.name} at ${data.next.track} — opens ${fmtDateTime(Date.parse(data.next.starts_at))}.`
+      : 'Check back when the next event opens.';
+    if (screen !== 'closed') { closeCamera(); show('closed'); }
+    if (data.next) schedule(Date.parse(data.next.starts_at) - serverNow());
+    return;
+  }
+
+  const wanted = Number(store.get('kioskEvent'));
+  const ev = data.open.find((e) => e.id === (event?.id ?? wanted)) || data.open[0];
+  const changed = !event || event.id !== ev.id;
+  event = ev;
+  renderEventBar(data.open);
+  if (changed) await loadEventData();
+  if (screen === 'closed' || screen === '' || (changed && screen !== 'search')) show('search');
+  schedule(Date.parse(ev.ends_at) - serverNow());
+}
+function schedule(ms) { preciseTimer = setTimeout(refreshStatus, Math.min(Math.max(ms + 1000, 1000), 3600000)); }
+setInterval(refreshStatus, 30000);
+setInterval(() => { $('clock').textContent = new Date(serverNow()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, 1000);
+
+function renderEventBar(open) {
+  $('evName').textContent = event.name;
+  $('evMeta').textContent = `${event.track} · open until ${fmtTime(Date.parse(event.ends_at))}`;
+  $('evType').textContent = event.race_type;
+  const pick = $('evPicker');
+  pick.classList.toggle('hidden', open.length < 2);
+  pick.replaceChildren(...open.map((e) => h('option', { value: e.id, selected: e.id === event.id }, e.name)));
+}
+$('evPicker').addEventListener('change', async (e) => {
+  store.set('kioskEvent', e.target.value); event = null; await refreshStatus(); show('search');
+});
+
+async function loadEventData() {
+  const [ec, br] = await Promise.all([
+    sb.from('event_classes').select('classes(id,name)').eq('event_id', event.id),
+    sb.from('brands').select('id,name,sort_order').order('sort_order').order('name'),
+  ]);
+  eventClasses = (ec.data || []).map((x) => x.classes).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  brands = br.data || [];
+}
+
+// ---------- search ----------
+let results = [], searchSeq = 0, searchTimer;
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 150); });
+$('search').addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); clearTimeout(searchTimer);
+  if (!results.length || $('search').value.trim() !== lastQuery) await runSearch();
+  if (results.length) openProfile(results[0]);
+});
+let lastQuery = '';
+async function runSearch() {
+  const q = $('search').value.trim(); const seq = ++searchSeq; lastQuery = q;
+  if (q.length < 2) { results = []; $('results').replaceChildren(); return; }
+  const { data, error } = await sb.rpc('search_liverc', { q });
+  if (seq !== searchSeq) return;
+  if (error) { $('results').replaceChildren(h('p', { class: 'msg error' }, error.message)); return; }
+  results = data;
+  $('results').replaceChildren(...data.map((r, i) => h('button', { class: 'result' + (i === 0 ? ' top' : ''), type: 'button', onclick: () => openProfile(r) },
+    r.photo_path ? h('img', { class: 'avatar', src: photoUrl(r.photo_path), alt: '' }) : h('div', { class: 'avatar' }, initials(r.first_name, r.last_name)),
+    h('div', { class: 'who' },
+      h('div', { class: 'nm' }, fullName(r.first_name, r.last_name)),
+      h('div', { class: 'sub' + (r.driver_id ? ' saved' : '') }, r.driver_id ? '✓ Profile saved — tap to review' : 'New — tap to set up your profile')),
+    i === 0 ? h('kbd', {}, 'Enter ↵') : null)));
+  if (!data.length) $('results').append(h('p', { class: 'hint' }, `No LiveRC names match “${q}”.`));
+}
+
+// ---------- profile ----------
+let current = null;     // { liverc row, driver row|null, existing entries }
+let newPhoto = null;    // Blob from camera/upload not yet saved
+
+async function openProfile(r) {
+  current = { r, driver: null, entries: [] }; newPhoto = null;
+  setMsg($('saveMsg'), '');
+  $('pName').textContent = fullName(r.first_name, r.last_name);
+  $('profileForm').reset();
+  if (r.driver_id) {
+    const [d, en] = await Promise.all([
+      sb.from('drivers').select('*').eq('id', r.driver_id).maybeSingle(),
+      sb.from('entries').select('class_id,brand_id').eq('driver_id', r.driver_id).eq('event_id', event.id),
+    ]);
+    if (d.error || en.error) { setMsg($('saveMsg'), (d.error || en.error).message, true); }
+    current.driver = d.data; current.entries = en.data || [];
+    if (d.data) { $('pHometown').value = d.data.hometown || ''; $('pState').value = d.data.state || ''; $('pSponsors').value = d.data.sponsors || ''; }
+  }
+  renderPhoto(); renderClasses(); show('profile');
+}
+function setPhotoBox(box, src, emptyText) {
+  const el = src ? h('img', { class: 'photo', src, alt: 'Headshot', id: box.id }) : h('div', { class: 'photo', id: box.id }, emptyText);
+  box.replaceWith(el);
+}
+function renderPhoto() {
+  const src = newPhoto ? URL.createObjectURL(newPhoto) : photoUrl(current.driver?.photo_path);
+  setPhotoBox($('photoBox'), src, 'No photo yet');
+  $('camBtn').textContent = src ? '📷 Retake headshot' : '📷 Take headshot';
+}
+function renderClasses() {
+  const regular = event.race_type === 'Regular';
+  $('classesTitle').textContent = regular ? 'Classes you’re running & chassis' : 'Classes you’re running';
+  $('noClasses').classList.toggle('hidden', eventClasses.length > 0);
+  const have = new Map(current.entries.map((e) => [e.class_id, e.brand_id]));
+  const brandOptions = (selectedId, placeholder) => [h('option', { value: '' }, placeholder),
+    ...brands.map((b) => h('option', { value: b.id, selected: selectedId === b.id }, b.name))];
+
+  // "All classes" shortcut: one tick for every class, one chassis for all of them
+  const multi = eventClasses.length > 1;
+  const allCb = h('input', { type: 'checkbox' });
+  const allSel = regular ? h('select', { 'data-all': '1' }, brandOptions(null, 'Same chassis for all my classes…')) : null;
+  const allRow = multi ? h('div', { class: 'class-row', 'data-all-row': '1' }, h('label', { class: 'toggle' }, allCb, 'All classes'), allSel) : null;
+
+  const rows = eventClasses.map((c) => {
+    const cb = h('input', { type: 'checkbox', value: c.id, checked: have.has(c.id) });
+    const sel = regular ? h('select', { 'data-class': c.id }, brandOptions(have.get(c.id), 'Choose chassis…')) : null;
+    const row = h('div', { class: 'class-row' }, h('label', { class: 'toggle' }, cb, c.name), sel);
+    row.sync = () => { row.classList.toggle('on', cb.checked); if (sel) sel.classList.toggle('hidden', !cb.checked); };
+    row.cb = cb; row.sel = sel;
+    cb.addEventListener('change', () => {
+      if (cb.checked && sel && !sel.value && allSel?.value) sel.value = allSel.value;   // new ticks inherit the "all" chassis
+      row.sync(); syncAll();
+      if (cb.checked && sel && !sel.value) sel.focus();
+    });
+    row.sync();
+    return row;
+  });
+
+  function syncAll() {
+    if (!multi) return;
+    allCb.checked = rows.every((r) => r.cb.checked);
+    allRow.classList.toggle('on', allCb.checked);
+    // If every ticked class uses the same chassis, show it in the "all" dropdown
+    if (allSel) {
+      const picked = [...new Set(rows.filter((r) => r.cb.checked).map((r) => r.sel.value))];
+      if (picked.length === 1 && picked[0]) allSel.value = picked[0];
+    }
+  }
+  allCb.addEventListener('change', () => {
+    rows.forEach((r) => { r.cb.checked = allCb.checked; if (r.cb.checked && r.sel && !r.sel.value && allSel?.value) r.sel.value = allSel.value; r.sync(); });
+    syncAll();
+  });
+  allSel?.addEventListener('change', () => {
+    if (!allSel.value) return;
+    if (!rows.some((r) => r.cb.checked)) { allCb.checked = true; rows.forEach((r) => { r.cb.checked = true; r.sync(); }); }
+    rows.forEach((r) => { if (r.cb.checked) r.sel.value = allSel.value; });
+    syncAll();
+  });
+  syncAll();
+
+  $('classList').replaceChildren(...[allRow, ...rows].filter(Boolean));
+}
+$('backBtn').addEventListener('click', () => show('search'));
+
+$('photoFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { newPhoto = await squareJpeg(f); renderPhoto(); }
+  catch { setMsg($('saveMsg'), 'Couldn’t read that image — try another.', true); }
+});
+
+$('profileForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = current.r;
+  const picks = [...$('classList').querySelectorAll('.class-row:not([data-all-row])')].map((row) => {
+    const cb = row.querySelector('input'); const sel = row.querySelector('select');
+    return { class_id: Number(cb.value), on: cb.checked, brand_id: sel && sel.value ? Number(sel.value) : null, name: row.textContent };
+  });
+  const chosen = picks.filter((p) => p.on);
+  if (event.race_type === 'Regular') {
+    const missing = chosen.find((p) => !p.brand_id);
+    if (missing) return setMsg($('saveMsg'), 'Please choose a chassis for each class you ticked.', true);
+  }
+  $('saveBtn').disabled = true; setMsg($('saveMsg'), 'Saving…');
+  try {
+    // 1. profile
+    const base = { liverc_name: r.sort_name, first_name: r.first_name, last_name: r.last_name,
+                   hometown: $('pHometown').value.trim() || null, state: $('pState').value.trim() || null,
+                   sponsors: $('pSponsors').value.trim() || null };
+    let { data: drv, error } = await sb.from('drivers').upsert(base, { onConflict: 'liverc_name' }).select().single();
+    if (error) throw error;
+
+    // 2. photo
+    if (newPhoto) {
+      setMsg($('saveMsg'), 'Uploading photo…');
+      const isPng = newPhoto.type === 'image/png';
+      const path = `${drv.id}/${Date.now()}.${isPng ? 'png' : 'jpg'}`;
+      const up = await sb.storage.from(BUCKET).upload(path, newPhoto, { contentType: isPng ? 'image/png' : 'image/jpeg' });
+      if (up.error) throw up.error;
+      const upd = await sb.from('drivers').update({ photo_path: path }).eq('id', drv.id).select().single();
+      if (upd.error) throw upd.error;
+      drv = upd.data; newPhoto = null;
+    }
+
+    // 3. class entries for this event
+    if (chosen.length) {
+      const { error: e1 } = await sb.from('entries').upsert(
+        chosen.map((p) => ({ driver_id: drv.id, event_id: event.id, class_id: p.class_id, brand_id: event.race_type === 'Regular' ? p.brand_id : null })),
+        { onConflict: 'driver_id,event_id,class_id' });
+      if (e1) throw e1;
+    }
+    const removed = picks.filter((p) => !p.on).map((p) => p.class_id);
+    if (removed.length) {
+      const { error: e2 } = await sb.from('entries').delete().eq('driver_id', drv.id).eq('event_id', event.id).in('class_id', removed);
+      if (e2) throw e2;
+    }
+    showDone(drv, chosen);
+  } catch (err) {
+    // If the event really closed, refreshStatus switches to the "closed" screen; otherwise show the real error.
+    await refreshStatus();
+    setMsg($('saveMsg'), 'Couldn’t save: ' + (err.message || String(err)), true);
+  } finally { $('saveBtn').disabled = false; }
+});
+
+// ---------- done ----------
+let doneTimer;
+function showDone(d, chosen) {
+  setPhotoBox($('dPhoto'), photoUrl(d.photo_path), 'No photo');
+  $('dName').textContent = fullName(d.first_name, d.last_name);
+  $('dHome').textContent = [d.hometown, d.state].filter(Boolean).join(', ');
+  $('dSponsors').textContent = d.sponsors ? 'Sponsors: ' + d.sponsors : '';
+  const cls = new Map(eventClasses.map((c) => [c.id, c.name])), br = new Map(brands.map((b) => [b.id, b.name]));
+  $('dClasses').replaceChildren(...(chosen.length ? chosen.map((p) => h('li', {}, h('strong', {}, cls.get(p.class_id)),
+    p.brand_id && event.race_type === 'Regular' ? ` — ${br.get(p.brand_id)}` : '')) : [h('li', { class: 'event-meta' }, 'No classes selected for this event.')]));
+  show('done');
+  let left = DONE_MS / 1000;
+  const tick = () => { $('doneHint').textContent = `Returning to the start in ${left}s…`; if (left-- <= 0) show('search'); else doneTimer = setTimeout(tick, 1000); };
+  tick();
+}
+$('doneBtn').addEventListener('click', () => show('search'));
+
+// ---------- idle reset (kiosk) ----------
+let idleTimer;
+function bumpIdle() {
+  clearTimeout(idleTimer);
+  if (screen === 'profile') idleTimer = setTimeout(() => { closeCamera(); show('search'); }, IDLE_MS);
+}
+['pointerdown', 'keydown', 'input'].forEach((ev) => document.addEventListener(ev, bumpIdle, { passive: true }));
+
+// ---------- full screen ----------
+$('fsBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+
+// ---------- image helpers ----------
+async function squareJpeg(source, size = 800) {
+  const img = source instanceof Blob ? await createImageBitmap(source) : source;
+  const w = img.videoWidth || img.width, hgt = img.videoHeight || img.height, s = Math.min(w, hgt);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  c.getContext('2d').drawImage(img, (w - s) / 2, (hgt - s) / 2, s, s, 0, 0, size, size);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('capture failed')), 'image/jpeg', 0.88));
+}
+
+// ---------- camera ----------
+let stream = null, shot = null, counting = false;
+let shotCutout = null, removalSeq = 0;
+
+// ---------- background removal (runs on this device; model downloads once, then cached) ----------
+const BG_MODEL = 'medium';   // better edges than 'small'; ~88 MB one-time download, then cached
+let bgReady = null;
+function loadBg() {
+  if (!bgReady) {
+    bgReady = (async () => {
+      if (location.protocol === 'file:') {
+        throw new Error('this page was opened as a file — open it from its web address (https://… or http://localhost…) to use background removal');
+      }
+      let lib;
+      try {
+        await new Promise((res, rej) => {                                  // bg-removal.js hosted next to this page
+          const sc = document.createElement('script');
+          sc.src = 'bg-removal.js'; sc.onload = res; sc.onerror = () => rej(new Error('bg-removal.js not found next to index.html'));
+          document.head.append(sc);
+        });
+        lib = window.imglyBackgroundRemoval;
+      } catch (e) {
+        console.warn(e.message + ' — trying CDN');
+        try { lib = await import('https://esm.sh/@imgly/background-removal@1.4.5'); }
+        catch (e2) { throw new Error(e.message + '; CDN copy also failed (' + (e2?.message || e2) + ')'); }
+      }
+      await lib.preload({ model: BG_MODEL }).catch((e) => console.warn('bg model preload failed:', e));
+      return lib;
+    })();
+    bgReady.catch(() => { bgReady = null; });   // allow a retry next time
+  }
+  return bgReady;
+}
+{ const saved = store.get('kioskRemoveBg'); if (saved !== null) $('bgToggle').checked = saved === '1'; }
+// Remove faint "speckle" pixels and anything not connected to the person.
+async function cleanCutout(pngBlob, { lo = 40, hi = 170, keepRatio = 0.08 } = {}) {
+  const img = await createImageBitmap(pngBlob);
+  const w = img.width, h = img.height, n = w * h;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h), px = data.data;
+  // 1. Contrast-stretch the alpha: faint pixels → fully clear, strong ones → solid, keep a soft edge between
+  const a = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) {
+    const v = px[i * 4 + 3];
+    a[i] = v <= lo ? 0 : v >= hi ? 255 : Math.round((v - lo) * 255 / (hi - lo));
+  }
+  // 2. Label connected blobs (4-neighbour flood fill)
+  const label = new Int32Array(n), sizes = [0], stack = new Int32Array(n);
+  let next = 0;
+  for (let s = 0; s < n; s++) {
+    if (!a[s] || label[s]) continue;
+    next++; let top = 0, size = 0; stack[top++] = s; label[s] = next;
+    while (top) {
+      const p = stack[--top]; size++;
+      const x = p % w;
+      if (x > 0     && a[p - 1] && !label[p - 1]) { label[p - 1] = next; stack[top++] = p - 1; }
+      if (x < w - 1 && a[p + 1] && !label[p + 1]) { label[p + 1] = next; stack[top++] = p + 1; }
+      if (p >= w    && a[p - w] && !label[p - w]) { label[p - w] = next; stack[top++] = p - w; }
+      if (p < n - w && a[p + w] && !label[p + w]) { label[p + w] = next; stack[top++] = p + w; }
+    }
+    sizes.push(size);
+  }
+  // 3. Keep the biggest blob (the person) and any blob at least keepRatio of its size (e.g. a raised hand)
+  const biggest = Math.max(0, ...sizes);
+  const keep = sizes.map((s) => s > 0 && s >= biggest * keepRatio);
+  for (let i = 0; i < n; i++) px[i * 4 + 3] = keep[label[i]] ? a[i] : 0;
+  ctx.putImageData(data, 0, 0);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('cleanup failed')), 'image/png'));
+}
+
+function showShot(blob) {
+  $('camShot').src = URL.createObjectURL(blob);
+  $('camShot').classList.toggle('checker', blob.type === 'image/png');
+}
+async function runRemoval() {
+  const seq = ++removalSeq;
+  $('camUse').disabled = true;
+  $('camMsg').textContent = 'Removing background… (the first one after starting the kiosk can take up to a minute)';
+  try {
+    const lib = await loadBg();
+    const raw = await lib.removeBackground(shot, { model: BG_MODEL, output: { format: 'image/png' } });
+    const out = await cleanCutout(raw);   // drop background speckles and stray bits
+    if (seq !== removalSeq) return;
+    shotCutout = out;
+    if ($('bgToggle').checked) showShot(out);
+    $('camMsg').textContent = 'Background removed. Happy with it?';
+  } catch (err) {
+    console.error('Background removal failed:', err);
+    if (seq !== removalSeq) return;
+    $('bgToggle').checked = false; showShot(shot);
+    $('camMsg').textContent = 'Couldn’t remove the background — the original photo will be used. (' +
+      (err?.message || err) + ')';
+  } finally {
+    if (seq === removalSeq) $('camUse').disabled = false;
+  }
+}
+const camMsgDefault = $('camMsg').textContent;
+async function startCamera(deviceId) {
+  stopStream();
+  const size = { width: { ideal: 1280 }, height: { ideal: 960 } };
+  const video = deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: 'user', ...size };
+  stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  $('camVideo').srcObject = stream; await $('camVideo').play().catch(() => {});
+  const track = stream.getVideoTracks()[0];
+  const facing = track.getSettings().facingMode;
+  $('camVideo').classList.toggle('mirror', facing !== 'environment');
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const sel = $('camSelect');
+  sel.classList.toggle('hidden', cams.length < 2);
+  const activeId = track.getSettings().deviceId;
+  sel.replaceChildren(...cams.map((c, i) => h('option', { value: c.deviceId, selected: c.deviceId === activeId }, c.label || `Camera ${i + 1}`)));
+}
+function stopStream() { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
+function setCamMode(review) {
+  $('camVideo').classList.toggle('hidden', review); $('camShot').classList.toggle('hidden', !review);
+  $('camGuide').classList.toggle('hidden', review);
+  $('camLive').classList.toggle('hidden', review); $('camReview').classList.toggle('hidden', !review);
+}
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setMsg($('saveMsg'), 'This browser can’t open the camera here — use “Upload photo” instead (camera needs an https page).', true); return;
+  }
+  shot = null; shotCutout = null; removalSeq++; setCamMode(false); $('camMsg').textContent = camMsgDefault; $('camSnap').disabled = false;
+  $('camUse').disabled = false;
+  $('camDialog').showModal();
+  if ($('bgToggle').checked) loadBg().catch(() => {});   // start downloading the model while they pose
+  try { await startCamera(store.get('kioskCamera') || undefined); }
+  catch (err) {
+    try { await startCamera(); }   // saved camera gone? fall back to default
+    catch (err2) {
+      $('camMsg').textContent = err2.name === 'NotAllowedError'
+        ? 'Camera permission was blocked. Allow camera access for this site in the browser settings, or use “Upload photo”.'
+        : 'No camera found. Use “Upload photo” instead.';
+      $('camSnap').disabled = true;
+    }
+  }
+}
+function closeCamera() { counting = false; stopStream(); if ($('camDialog').open) $('camDialog').close(); }
+$('camBtn').addEventListener('click', openCamera);
+$('camCancel').addEventListener('click', closeCamera);
+$('camDialog').addEventListener('cancel', () => { counting = false; stopStream(); });
+$('camSelect').addEventListener('change', async (e) => {
+  store.set('kioskCamera', e.target.value);
+  try { await startCamera(e.target.value); } catch { $('camMsg').textContent = 'Couldn’t switch to that camera.'; }
+});
+$('camSnap').addEventListener('click', async () => {
+  if (counting || !stream) return;
+  counting = true; $('camSnap').disabled = true;
+  const cd = $('countdown'); cd.classList.remove('hidden');
+  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise((r) => setTimeout(r, 800)); if (!counting) { cd.classList.add('hidden'); return; } }
+  cd.classList.add('hidden'); counting = false;
+  try {
+    shot = await squareJpeg($('camVideo')); shotCutout = null;
+    showShot(shot); setCamMode(true);
+    $('camMsg').textContent = 'Happy with it?';
+    if ($('bgToggle').checked) runRemoval();
+  } catch { $('camMsg').textContent = 'Couldn’t take the photo — try again.'; }
+  $('camSnap').disabled = false;
+});
+$('camRetake').addEventListener('click', () => {
+  shot = null; shotCutout = null; removalSeq++; $('camUse').disabled = false;
+  setCamMode(false); $('camMsg').textContent = camMsgDefault;
+});
+$('bgToggle').addEventListener('change', (e) => {
+  store.set('kioskRemoveBg', e.target.checked ? '1' : '0');
+  if (!shot) return;
+  if (!e.target.checked) { removalSeq++; $('camUse').disabled = false; showShot(shot); $('camMsg').textContent = 'Happy with it?'; }
+  else if (shotCutout) { showShot(shotCutout); $('camMsg').textContent = 'Background removed. Happy with it?'; }
+  else runRemoval();
+});
+$('camUse').addEventListener('click', () => {
+  newPhoto = $('bgToggle').checked && shotCutout ? shotCutout : shot;
+  closeCamera(); renderPhoto();
+});
+
+// ---------- go ----------
+refreshStatus();
+</script>
+</body>
+</html>

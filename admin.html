@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC Check-in — Admin</title>
+<style>
+  :root {
+    --bg:#f4f5f7; --card:#fff; --text:#111827; --muted:#6b7280; --border:#e5e7eb;
+    --accent:#e11d48; --accent-2:#111827; --ok:#16a34a; --warn:#d97706; --danger:#dc2626; --r:12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d0f13; --card:#171a20; --text:#f3f4f6; --muted:#9ca3af; --border:#2a2f37; --accent-2:#f3f4f6; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1000px; margin:0 auto; padding:16px 16px 64px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+  h1 { font-size:1.35rem; margin:0; } h1 span { color:var(--accent); }
+  h2 { font-size:1.1rem; margin:0 0 12px; } h3 { font-size:1rem; margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:var(--r); padding:16px; margin-bottom:14px; }
+  input, select, textarea { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:9px 10px; width:100%; }
+  input[type=checkbox] { width:auto; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--accent); border-color:transparent; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin-bottom:10px; }
+  label > input, label > select, label > textarea { margin-top:4px; }
+  button { font:inherit; border:0; border-radius:8px; padding:9px 14px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.secondary { background:transparent; color:var(--text); border:1px solid var(--border); }
+  button.danger { background:transparent; color:var(--danger); border:1px solid var(--border); }
+  button.small { padding:5px 10px; font-size:.85rem; }
+  button:disabled { opacity:.5; cursor:default; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:0 12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:14px; }
+  nav button { background:transparent; color:var(--muted); border:1px solid transparent; }
+  nav button.active { background:var(--card); color:var(--text); border-color:var(--border); font-weight:600; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  th { font-size:.8rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+  .badge { display:inline-block; font-size:.75rem; font-weight:600; padding:2px 8px; border-radius:99px; border:1px solid currentColor; }
+  .badge.open { color:var(--ok); } .badge.upcoming { color:var(--warn); } .badge.closed { color:var(--muted); }
+  .muted { color:var(--muted); font-size:.88rem; }
+  .msg { min-height:1.3em; font-size:.88rem; color:var(--muted); margin:6px 0 0; }
+  .msg.error { color:var(--danger); } .msg.ok { color:var(--ok); }
+  .checks { display:flex; flex-wrap:wrap; gap:6px 16px; }
+  .checks label { display:flex; gap:6px; align-items:center; color:var(--text); font-size:.95rem; margin:0; }
+  .thumb { width:44px; height:44px; border-radius:8px; object-fit:cover; background:var(--border); display:block; }
+  .photo-lg { width:160px; height:160px; border-radius:12px; object-fit:cover; background:var(--border); display:block; }
+  .hidden { display:none !important; }
+  .list-item { display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--border); }
+  .list-item:last-child { border-bottom:0; }
+  .track-card { border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .login { max-width:380px; margin:10vh auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RC Check-in <span>Admin</span></h1>
+    <div class="row">
+      <a id="kioskLink" href="index.html" target="_blank" class="muted">Open kiosk ↗</a>
+      <button id="signOutBtn" class="secondary small hidden">Sign out</button>
+    </div>
+  </header>
+
+  <!-- ============ LOGIN ============ -->
+  <section id="loginView" class="card login hidden">
+    <h2>Admin sign in</h2>
+    <form id="loginForm">
+      <label>Email<input id="email" type="email" autocomplete="email" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <p id="loginMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <section id="appView" class="hidden">
+    <nav id="tabs">
+      <button data-tab="events" class="active">Events</button>
+      <button data-tab="tracks">Tracks &amp; Classes</button>
+      <button data-tab="brands">Brands / Chassis</button>
+      <button data-tab="liverc">LiveRC Names</button>
+      <button data-tab="drivers">Drivers</button>
+      <button data-tab="photos">Photo import</button>
+    </nav>
+
+    <!-- EVENTS -->
+    <div data-panel="events">
+      <form id="eventForm" class="card">
+        <h2 id="eventFormTitle">New event</h2>
+        <div class="grid">
+          <label>Event name<input id="evName" required maxlength="120"></label>
+          <label>Track<select id="evTrack" required></select></label>
+          <label>Race type
+            <select id="evType">
+              <option>Regular</option><option>Team</option><option>Spec</option>
+            </select>
+          </label>
+          <label>Kiosk opens<input id="evStart" type="datetime-local" required></label>
+          <label>Kiosk closes<input id="evEnd" type="datetime-local" required></label>
+        </div>
+        <h3>Classes at this event</h3>
+        <div id="evClasses" class="checks"></div>
+        <p class="muted" id="evClassesHint"></p>
+        <p class="muted" id="evTypeHint"></p>
+        <div class="row" style="margin-top:12px">
+          <button type="submit" id="evSave">Save event</button>
+          <button type="button" id="evCancel" class="secondary hidden">Cancel edit</button>
+        </div>
+        <p id="eventMsg" class="msg"></p>
+      </form>
+
+      <div class="card">
+        <h2>Events</h2>
+        <table>
+          <thead><tr><th>Event</th><th>Track</th><th>Type</th><th>Window</th><th>Status</th><th>Entries</th><th></th></tr></thead>
+          <tbody id="eventRows"></tbody>
+        </table>
+        <p id="eventListMsg" class="msg"></p>
+      </div>
+    </div>
+
+    <!-- TRACKS & CLASSES -->
+    <div data-panel="tracks" class="hidden">
+      <div class="card">
+        <h2>Classes</h2>
+        <form id="classForm" class="row">
+          <input id="className" class="grow" placeholder="New class, e.g. Nitro Truggy" required maxlength="80">
+          <button type="submit">Add class</button>
+        </form>
+        <div id="classList" style="margin-top:10px"></div>
+        <p id="classMsg" class="msg"></p>
+      </div>
+      <div class="card">
+        <h2>Tracks</h2>
+        <p class="muted">Tick the classes each track runs. Events at that track can only offer these classes.</p>
+        <form id="trackForm" class="row" style="margin-bottom:12px">
+          <input id="trackName" class="grow" placeholder="New track name" required maxlength="80">
+          <button type="submit">Add track</button>
+        </form>
+        <div id="trackList"></div>
+        <p id="trackMsg" class="msg"></p>
+      </div>
+    </div>
+
+    <!-- BRANDS -->
+    <div data-panel="brands" class="hidden">
+      <div class="card">
+        <h2>Brands / Chassis</h2>
+        <p class="muted">Shown to drivers as the chassis dropdown at Regular events. “General” is pinned to the top.</p>
+        <form id="brandForm" class="row">
+          <input id="brandName" class="grow" placeholder="New brand, e.g. Mugen" required maxlength="80">
+          <button type="submit">Add brand</button>
+        </form>
+        <div id="brandList" style="margin-top:10px"></div>
+        <p id="brandMsg" class="msg"></p>
+      </div>
+    </div>
+
+    <!-- LIVERC -->
+    <div data-panel="liverc" class="hidden">
+      <div class="card">
+        <h2>Weekly LiveRC import</h2>
+        <p class="muted">Upload the LiveRC drivers CSV (“Sort Name (Last, First)”). New names are added; existing names and saved drivers are untouched. Duplicates and extra spaces are cleaned up automatically.</p>
+        <div class="row">
+          <input id="csvFile" type="file" accept=".csv,text/csv" class="grow">
+          <button id="csvImport" disabled>Import</button>
+        </div>
+        <p id="csvMsg" class="msg"></p>
+        <p class="muted" id="livercCount"></p>
+      </div>
+      <div class="card">
+        <h2>Find or add a LiveRC name</h2>
+        <div class="row">
+          <input id="lrSearch" class="grow" placeholder="Search LiveRC names…">
+        </div>
+        <div id="lrResults" style="margin-top:8px"></div>
+        <form id="lrAddForm" class="row" style="margin-top:12px">
+          <input id="lrLast" placeholder="Last name" required class="grow">
+          <input id="lrFirst" placeholder="First name" class="grow">
+          <button type="submit">Add name</button>
+        </form>
+        <p class="muted">Only add a name by hand if it exists in LiveRC but isn't in this week's CSV yet — spell it exactly as LiveRC does.</p>
+        <p id="lrMsg" class="msg"></p>
+      </div>
+    </div>
+
+    <!-- PHOTO IMPORT -->
+    <div data-panel="photos" class="hidden">
+      <div class="card">
+        <h2>Import old headshots</h2>
+        <p class="muted">Choose your old <strong>headshots</strong> folder. Each image is matched to a driver by its file name
+          (e.g. <code>tobyhamson.jpg</code>), including the file names used in the old text-file import.
+          Nothing uploads until you review the matches and click Upload.</p>
+        <label>Headshots folder<input id="photoFiles" type="file" webkitdirectory multiple accept="image/*"></label>
+        <label style="display:flex; gap:8px; align-items:center; color:var(--text)">
+          <input id="photoReplace" type="checkbox"> Replace photos drivers already have (normally leave this off)</label>
+        <p id="photoSummary" class="msg"></p>
+        <div class="row">
+          <button id="photoUpload" disabled>Upload photos</button>
+        </div>
+        <p id="photoMsg" class="msg"></p>
+      </div>
+      <div class="card hidden" id="photoPlanCard">
+        <h2>Matches</h2>
+        <table>
+          <thead><tr><th></th><th>File</th><th>Driver</th><th>Status</th></tr></thead>
+          <tbody id="photoRows"></tbody>
+        </table>
+      </div>
+      <div class="card hidden" id="photoUnmatchedCard">
+        <h2>Files with no matching driver</h2>
+        <p class="muted">These people aren't in the drivers table (or the name is ambiguous). They'll get a photo the next time they check in at the kiosk, or you can add one from the Drivers tab.</p>
+        <p id="photoUnmatched" class="muted"></p>
+      </div>
+    </div>
+
+    <!-- DRIVERS -->
+    <div data-panel="drivers" class="hidden">
+      <div class="card">
+        <h2>Drivers</h2>
+        <input id="drvSearch" placeholder="Search saved drivers…">
+        <table style="margin-top:8px">
+          <thead><tr><th></th><th>Name</th><th>Hometown</th><th>Sponsors</th><th></th></tr></thead>
+          <tbody id="drvRows"></tbody>
+        </table>
+        <p id="drvListMsg" class="msg"></p>
+      </div>
+
+      <form id="drvForm" class="card hidden">
+        <h2 id="drvTitle">Edit driver</h2>
+        <div class="row" style="align-items:flex-start; gap:16px">
+          <div>
+            <img id="drvPhoto" class="photo-lg" alt="">
+            <label style="margin-top:8px">Replace photo<input id="drvPhotoFile" type="file" accept="image/*"></label>
+          </div>
+          <div class="grow">
+            <div class="grid">
+              <label>First name<input id="drvFirst" required></label>
+              <label>Last name<input id="drvLast" required></label>
+              <label>Hometown<input id="drvHometown"></label>
+              <label>State<input id="drvState"></label>
+            </div>
+            <label>Sponsors<textarea id="drvSponsors" rows="2"></textarea></label>
+            <p class="muted">LiveRC name: <strong id="drvLiverc"></strong></p>
+          </div>
+        </div>
+        <h3>Entries</h3>
+        <div id="drvEntries"></div>
+        <div class="row" style="margin-top:12px">
+          <button type="submit">Save driver</button>
+          <button type="button" id="drvClose" class="secondary">Close</button>
+          <span class="grow"></span>
+          <button type="button" id="drvDelete" class="danger">Delete driver</button>
+        </div>
+        <p id="drvMsg" class="msg"></p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+// ▼▼ Paste your values from Supabase → Project Settings → API (same as index.html) ▼▼
+  const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
+// ▲▲ Never use the service_role / secret key here ▲▲
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+const BUCKET = 'headshots';
+
+// ---------- tiny helpers ----------
+const $ = (id) => document.getElementById(id);
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+function msg(el, text, kind = '') { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+const fail = (el, error) => { msg(el, error?.message || String(error), 'error'); return true; };
+const titleCase = (s) => (s || '').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const photoUrl = (path) => path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : '';
+const fmt = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const toLocalInput = (iso) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+// Resize/crop any image file to an 800×800 JPEG
+async function squareJpeg(fileOrBlob, size = 800) {
+  const img = await createImageBitmap(fileOrBlob);
+  const s = Math.min(img.width, img.height);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+  return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+}
+
+// ---------- state ----------
+let tracks = [], classes = [], trackClasses = [], brands = [];
+async function loadReference() {
+  const [t, c, tc, b] = await Promise.all([
+    sb.from('tracks').select('id,name').order('name'),
+    sb.from('classes').select('id,name').order('name'),
+    sb.from('track_classes').select('track_id,class_id'),
+    sb.from('brands').select('id,name,sort_order').order('sort_order').order('name'),
+  ]);
+  for (const r of [t, c, tc, b]) if (r.error) throw r.error;
+  tracks = t.data; classes = c.data; trackClasses = tc.data; brands = b.data;
+}
+
+// ---------- auth ----------
+async function onSession(session) {
+  $('signOutBtn').classList.toggle('hidden', !session);
+  if (!session) { $('loginView').classList.remove('hidden'); $('appView').classList.add('hidden'); return; }
+  const { data, error } = await sb.from('admins').select('user_id').eq('user_id', session.user.id).maybeSingle();
+  if (error || !data) {
+    $('loginView').classList.remove('hidden'); $('appView').classList.add('hidden');
+    msg($('loginMsg'), error ? error.message : 'This account is not an admin. Add it to the admins table (see setup.sql, last step).', 'error');
+    return;
+  }
+  $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
+  try { await loadReference(); } catch (e) { return fail($('eventListMsg'), e); }
+  renderEventFormOptions(); loadEvents();
+}
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); msg($('loginMsg'), 'Signing in…');
+  const { data, error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error) return fail($('loginMsg'), error);
+  // Always re-check admin access here — even if this browser was already signed in as the same user
+  lastUid = data.session.user.id;
+  await onSession(data.session);
+});
+$('signOutBtn').addEventListener('click', () => sb.auth.signOut());
+let lastUid; // undefined until first auth event
+sb.auth.onAuthStateChange((_e, session) => {
+  const uid = session?.user?.id || null;
+  if (uid === lastUid) return;   // ignore token refreshes
+  lastUid = uid; setTimeout(() => onSession(session), 0);
+});
+
+// ---------- tabs ----------
+$('tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('button')?.dataset.tab; if (!tab) return;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
+  ({ events: loadEvents, tracks: renderTracksTab, brands: renderBrands, liverc: loadLivercCount, drivers: () => searchDrivers(), photos: () => {} })[tab]?.();
+});
+
+// =====================================================================
+// EVENTS
+// =====================================================================
+let editingEventId = null;
+let editingEventClassIds = new Set();
+
+function renderEventFormOptions() {
+  const sel = $('evTrack'); const keep = sel.value;
+  sel.replaceChildren(h('option', { value: '' }, '— choose track —'), ...tracks.map((t) => h('option', { value: t.id }, t.name)));
+  if (keep) sel.value = keep;
+  renderEventClassChecks();
+}
+function renderEventClassChecks() {
+  const trackId = Number($('evTrack').value);
+  const ids = trackClasses.filter((tc) => tc.track_id === trackId).map((tc) => tc.class_id);
+  const list = classes.filter((c) => ids.includes(c.id));
+  $('evClasses').replaceChildren(...list.map((c) => h('label', {},
+    h('input', { type: 'checkbox', value: c.id, checked: editingEventId ? editingEventClassIds.has(c.id) : true }), c.name)));
+  $('evClassesHint').textContent = !trackId ? 'Choose a track to see its classes.'
+    : list.length ? '' : 'This track has no classes yet — add them under Tracks & Classes.';
+}
+function renderTypeHint() {
+  $('evTypeHint').textContent = $('evType').value === 'Regular'
+    ? 'Regular: drivers pick a chassis brand for each class.'
+    : `${$('evType').value}: no chassis dropdown for drivers.`;
+}
+$('evTrack').addEventListener('change', renderEventClassChecks);
+$('evType').addEventListener('change', renderTypeHint);
+renderTypeHint();
+
+function resetEventForm() {
+  editingEventId = null; editingEventClassIds = new Set();
+  $('eventForm').reset(); renderTypeHint(); renderEventClassChecks();
+  $('eventFormTitle').textContent = 'New event'; $('evCancel').classList.add('hidden');
+}
+$('evCancel').addEventListener('click', () => { resetEventForm(); msg($('eventMsg'), ''); });
+
+$('eventForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const start = new Date($('evStart').value), end = new Date($('evEnd').value);
+  if (!(end > start)) return msg($('eventMsg'), 'Closing time must be after opening time.', 'error');
+  const classIds = [...$('evClasses').querySelectorAll('input:checked')].map((i) => Number(i.value));
+  const row = { name: $('evName').value.trim(), track_id: Number($('evTrack').value), race_type: $('evType').value,
+                starts_at: start.toISOString(), ends_at: end.toISOString() };
+  $('evSave').disabled = true; msg($('eventMsg'), 'Saving…');
+  try {
+    let id = editingEventId;
+    if (id) { const { error } = await sb.from('events').update(row).eq('id', id); if (error) throw error; }
+    else { const { data, error } = await sb.from('events').insert(row).select('id').single(); if (error) throw error; id = data.id; }
+    const del = await sb.from('event_classes').delete().eq('event_id', id); if (del.error) throw del.error;
+    if (classIds.length) {
+      const ins = await sb.from('event_classes').insert(classIds.map((class_id) => ({ event_id: id, class_id })));
+      if (ins.error) throw ins.error;
+    }
+    msg($('eventMsg'), `Saved “${row.name}”.`, 'ok'); resetEventForm(); loadEvents();
+  } catch (err) { fail($('eventMsg'), err); }
+  finally { $('evSave').disabled = false; }
+});
+
+async function loadEvents() {
+  const { data, error } = await sb.from('events')
+    .select('id,name,race_type,starts_at,ends_at,track_id,tracks(name),event_classes(class_id),entries(count)')
+    .order('starts_at', { ascending: false });
+  if (error) return fail($('eventListMsg'), error);
+  const now = Date.now();
+  $('eventRows').replaceChildren(...data.map((ev) => {
+    const s = Date.parse(ev.starts_at), en = Date.parse(ev.ends_at);
+    const status = now < s ? 'upcoming' : now < en ? 'open' : 'closed';
+    return h('tr', {},
+      h('td', {}, h('strong', {}, ev.name), h('div', { class: 'muted' },
+        ev.event_classes.map((x) => classes.find((c) => c.id === x.class_id)?.name).filter(Boolean).join(', ') || 'No classes')),
+      h('td', {}, ev.tracks?.name || ''),
+      h('td', {}, ev.race_type),
+      h('td', { class: 'muted' }, `${fmt(ev.starts_at)} → ${fmt(ev.ends_at)}`),
+      h('td', {}, h('span', { class: 'badge ' + status }, status)),
+      h('td', {}, ev.entries?.[0]?.count ?? 0),
+      h('td', {}, h('div', { class: 'row' },
+        status === 'open' ? h('button', { class: 'secondary small', onclick: () => closeNow(ev) }, 'Close now') : null,
+        h('button', { class: 'secondary small', onclick: () => editEvent(ev) }, 'Edit'),
+        h('button', { class: 'danger small', onclick: () => deleteEvent(ev) }, 'Delete'))));
+  }));
+  msg($('eventListMsg'), data.length ? '' : 'No events yet — create one above.');
+}
+function editEvent(ev) {
+  editingEventId = ev.id; editingEventClassIds = new Set(ev.event_classes.map((x) => x.class_id));
+  $('evName').value = ev.name; $('evTrack').value = ev.track_id; $('evType').value = ev.race_type;
+  $('evStart').value = toLocalInput(ev.starts_at); $('evEnd').value = toLocalInput(ev.ends_at);
+  renderTypeHint(); renderEventClassChecks();
+  $('eventFormTitle').textContent = `Edit “${ev.name}”`; $('evCancel').classList.remove('hidden');
+  $('eventForm').scrollIntoView({ behavior: 'smooth' });
+}
+async function closeNow(ev) {
+  if (!confirm(`Close the kiosk for “${ev.name}” now?`)) return;
+  const { error } = await sb.from('events').update({ ends_at: new Date().toISOString() }).eq('id', ev.id);
+  if (error) return fail($('eventListMsg'), error); loadEvents();
+}
+async function deleteEvent(ev) {
+  if (!confirm(`Delete “${ev.name}” and all of its driver entries? This can't be undone.`)) return;
+  const { error } = await sb.from('events').delete().eq('id', ev.id);
+  if (error) return fail($('eventListMsg'), error);
+  if (editingEventId === ev.id) resetEventForm(); loadEvents();
+}
+
+// =====================================================================
+// TRACKS & CLASSES
+// =====================================================================
+async function refreshRef() { try { await loadReference(); renderEventFormOptions(); } catch (e) { fail($('trackMsg'), e); } }
+
+async function renderTracksTab() {
+  await refreshRef();
+  $('classList').replaceChildren(...classes.map((c) => {
+    const input = h('input', { value: c.name, class: 'grow' });
+    return h('div', { class: 'list-item' }, input,
+      h('button', { class: 'secondary small', onclick: async () => {
+        const { error } = await sb.from('classes').update({ name: input.value.trim() }).eq('id', c.id);
+        if (error) fail($('classMsg'), error); else { msg($('classMsg'), 'Renamed.', 'ok'); renderTracksTab(); }
+      } }, 'Rename'),
+      h('button', { class: 'danger small', onclick: async () => {
+        if (!confirm(`Delete class “${c.name}”?`)) return;
+        const { error } = await sb.from('classes').delete().eq('id', c.id);
+        if (error) msg($('classMsg'), error.code === '23503' ? 'That class has driver entries, so it can’t be deleted.' : error.message, 'error');
+        else renderTracksTab();
+      } }, 'Delete'));
+  }));
+  if (!classes.length) $('classList').append(h('p', { class: 'muted' }, 'No classes yet.'));
+
+  $('trackList').replaceChildren(...tracks.map((t) => {
+    const on = new Set(trackClasses.filter((tc) => tc.track_id === t.id).map((tc) => tc.class_id));
+    return h('div', { class: 'track-card' },
+      h('div', { class: 'row', style: 'margin-bottom:8px' }, h('strong', { class: 'grow' }, t.name),
+        h('button', { class: 'danger small', onclick: async () => {
+          if (!confirm(`Delete track “${t.name}”?`)) return;
+          const { error } = await sb.from('tracks').delete().eq('id', t.id);
+          if (error) msg($('trackMsg'), error.code === '23503' ? 'That track has events, so it can’t be deleted.' : error.message, 'error');
+          else renderTracksTab();
+        } }, 'Delete')),
+      h('div', { class: 'checks' }, classes.map((c) => h('label', {},
+        h('input', { type: 'checkbox', checked: on.has(c.id), onchange: async (e) => {
+          const r = e.target.checked
+            ? await sb.from('track_classes').insert({ track_id: t.id, class_id: c.id })
+            : await sb.from('track_classes').delete().eq('track_id', t.id).eq('class_id', c.id);
+          if (r.error) { fail($('trackMsg'), r.error); e.target.checked = !e.target.checked; }
+          else { msg($('trackMsg'), 'Saved.', 'ok'); refreshRef(); }
+        } }), c.name))),
+      classes.length ? null : h('p', { class: 'muted' }, 'Add classes above first.'));
+  }));
+}
+$('classForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { error } = await sb.from('classes').insert({ name: $('className').value.trim() });
+  if (error) return fail($('classMsg'), error);
+  $('classForm').reset(); msg($('classMsg'), 'Class added — tick it on the tracks that run it.', 'ok'); renderTracksTab();
+});
+$('trackForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { error } = await sb.from('tracks').insert({ name: $('trackName').value.trim() });
+  if (error) return fail($('trackMsg'), error);
+  $('trackForm').reset(); msg($('trackMsg'), 'Track added.', 'ok'); renderTracksTab();
+});
+
+// =====================================================================
+// BRANDS
+// =====================================================================
+async function renderBrands() {
+  await refreshRef();
+  $('brandList').replaceChildren(...brands.map((b) => {
+    const input = h('input', { value: b.name, class: 'grow' });
+    return h('div', { class: 'list-item' }, input,
+      h('button', { class: 'secondary small', onclick: async () => {
+        const { error } = await sb.from('brands').update({ name: input.value.trim() }).eq('id', b.id);
+        if (error) fail($('brandMsg'), error); else { msg($('brandMsg'), 'Renamed.', 'ok'); renderBrands(); }
+      } }, 'Rename'),
+      h('button', { class: 'danger small', onclick: async () => {
+        if (!confirm(`Delete brand “${b.name}”? Drivers who chose it will show no chassis.`)) return;
+        const { error } = await sb.from('brands').delete().eq('id', b.id);
+        if (error) fail($('brandMsg'), error); else renderBrands();
+      } }, 'Delete'));
+  }));
+}
+$('brandForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('brandName').value.trim();
+  const { error } = await sb.from('brands').insert({ name, sort_order: name.toLowerCase() === 'general' ? 0 : 10 });
+  if (error) return fail($('brandMsg'), error);
+  $('brandForm').reset(); msg($('brandMsg'), 'Brand added.', 'ok'); renderBrands();
+});
+
+// =====================================================================
+// LIVERC NAMES
+// =====================================================================
+async function loadLivercCount() {
+  const { count, error } = await sb.from('liverc_names').select('*', { count: 'exact', head: true });
+  $('livercCount').textContent = error ? '' : `${count} LiveRC names in the system.`;
+  return count || 0;
+}
+// Minimal CSV parser (handles quoted fields with commas)
+function parseCSV(text) {
+  const rows = []; let row = [], field = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(field); rows.push(row); row = []; field = ''; }
+    else field += ch;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+function normalizeName(raw) {
+  const s = (raw || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  if (!s) return null;
+  const i = s.indexOf(',');
+  const last = (i < 0 ? s : s.slice(0, i)).trim(), first = i < 0 ? '' : s.slice(i + 1).trim();
+  if (!last) return null;
+  return { sort_name: first ? `${last}, ${first}` : last, last_name: last, first_name: first };
+}
+$('csvFile').addEventListener('change', () => { $('csvImport').disabled = !$('csvFile').files.length; msg($('csvMsg'), ''); });
+$('csvImport').addEventListener('click', async () => {
+  const file = $('csvFile').files[0]; if (!file) return;
+  $('csvImport').disabled = true; msg($('csvMsg'), 'Reading file…');
+  try {
+    const rows = parseCSV(await file.text());
+    const map = new Map();
+    rows.forEach((r, i) => {
+      if (i === 0 && /sort name/i.test(r[0] || '')) return;   // header
+      const n = normalizeName(r[0]); if (n) map.set(n.sort_name, n);
+    });
+    const names = [...map.values()];
+    if (!names.length) throw new Error('No names found in that file.');
+    const before = await loadLivercCount();
+    for (let i = 0; i < names.length; i += 500) {
+      msg($('csvMsg'), `Importing… ${Math.min(i + 500, names.length)} / ${names.length}`);
+      const { error } = await sb.from('liverc_names').upsert(names.slice(i, i + 500), { onConflict: 'sort_name', ignoreDuplicates: true });
+      if (error) throw error;
+    }
+    const after = await loadLivercCount();
+    msg($('csvMsg'), `Done. ${names.length} unique names in file (${rows.length - 1 - names.length} duplicates/blank skipped). ${after - before} new names added.`, 'ok');
+    $('csvFile').value = '';
+  } catch (err) { fail($('csvMsg'), err); }
+  finally { $('csvImport').disabled = !$('csvFile').files.length; }
+});
+const searchLr = debounce(async () => {
+  const q = $('lrSearch').value.trim();
+  if (q.length < 2) return $('lrResults').replaceChildren();
+  const { data, error } = await sb.rpc('search_liverc', { q });
+  if (error) return fail($('lrMsg'), error);
+  $('lrResults').replaceChildren(...data.map((r) => h('div', { class: 'list-item' },
+    h('span', { class: 'grow' }, r.sort_name, r.driver_id ? h('span', { class: 'muted' }, '  · has profile') : null),
+    r.driver_id ? null : h('button', { class: 'danger small', onclick: async () => {
+      if (!confirm(`Remove “${r.sort_name}” from the LiveRC list?`)) return;
+      const { error } = await sb.from('liverc_names').delete().eq('sort_name', r.sort_name);
+      if (error) fail($('lrMsg'), error); else { searchLr(); loadLivercCount(); }
+    } }, 'Remove'))));
+  if (!data.length) $('lrResults').append(h('p', { class: 'muted' }, 'No matches.'));
+}, 200);
+$('lrSearch').addEventListener('input', searchLr);
+$('lrAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const n = normalizeName(`${$('lrLast').value},${$('lrFirst').value}`.replace(/,$/, ''));
+  if (!n) return;
+  const { error } = await sb.from('liverc_names').insert(n);
+  if (error) return msg($('lrMsg'), error.code === '23505' ? `“${n.sort_name}” is already in the list.` : error.message, 'error');
+  $('lrAddForm').reset(); msg($('lrMsg'), `Added “${n.sort_name}”.`, 'ok'); loadLivercCount();
+});
+
+// =====================================================================
+// DRIVERS
+// =====================================================================
+let editingDriver = null;
+const searchDrivers = debounce(async () => {
+  const q = $('drvSearch').value.trim();
+  let query = sb.from('drivers').select('id,liverc_name,first_name,last_name,hometown,state,sponsors,photo_path')
+    .order('last_name').order('first_name').limit(200);
+  const term = q.replace(/[%,()*]/g, ' ').trim().split(/\s+/)[0];   // first word is enough to filter
+  if (term) query = query.or(['first_name', 'last_name', 'hometown', 'sponsors'].map((c) => `${c}.ilike.%${term}%`).join(','));
+  const { data, error } = await query;
+  if (error) return fail($('drvListMsg'), error);
+  $('drvRows').replaceChildren(...data.map((d) => h('tr', {},
+    h('td', {}, h('img', { class: 'thumb', src: photoUrl(d.photo_path), alt: '' })),
+    h('td', {}, h('strong', {}, titleCase(`${d.first_name} ${d.last_name}`))),
+    h('td', {}, [d.hometown, d.state].filter(Boolean).join(', ')),
+    h('td', { class: 'muted' }, d.sponsors || ''),
+    h('td', {}, h('button', { class: 'secondary small', onclick: () => openDriver(d) }, 'Edit')))));
+  msg($('drvListMsg'), data.length ? (data.length === 200 ? 'Showing first 200 — search to narrow.' : '') : 'No drivers saved yet.');
+}, 200);
+$('drvSearch').addEventListener('input', searchDrivers);
+
+async function openDriver(d) {
+  editingDriver = d; msg($('drvMsg'), '');
+  $('drvTitle').textContent = titleCase(`${d.first_name} ${d.last_name}`);
+  $('drvFirst').value = d.first_name; $('drvLast').value = d.last_name;
+  $('drvHometown').value = d.hometown || ''; $('drvState').value = d.state || ''; $('drvSponsors').value = d.sponsors || '';
+  $('drvLiverc').textContent = d.liverc_name; $('drvPhoto').src = photoUrl(d.photo_path); $('drvPhotoFile').value = '';
+  $('drvForm').classList.remove('hidden'); $('drvForm').scrollIntoView({ behavior: 'smooth' });
+  loadDriverEntries();
+}
+async function loadDriverEntries() {
+  const { data, error } = await sb.from('entries')
+    .select('id, events(name, starts_at), classes(name), brands(name)').eq('driver_id', editingDriver.id);
+  if (error) return fail($('drvMsg'), error);
+  data.sort((a, b) => (b.events?.starts_at || '').localeCompare(a.events?.starts_at || ''));
+  $('drvEntries').replaceChildren(...data.map((en) => h('div', { class: 'list-item' },
+    h('span', { class: 'grow' }, h('strong', {}, en.events?.name || ''), ' — ', en.classes?.name || '',
+      en.brands ? h('span', { class: 'muted' }, ` (${en.brands.name})`) : null),
+    h('button', { class: 'danger small', onclick: async () => {
+      const { error } = await sb.from('entries').delete().eq('id', en.id);
+      if (error) fail($('drvMsg'), error); else loadDriverEntries();
+    } }, 'Remove'))));
+  if (!data.length) $('drvEntries').append(h('p', { class: 'muted' }, 'No class entries.'));
+}
+$('drvClose').addEventListener('click', () => { $('drvForm').classList.add('hidden'); editingDriver = null; });
+$('drvForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); if (!editingDriver) return;
+  msg($('drvMsg'), 'Saving…');
+  try {
+    const upd = { first_name: $('drvFirst').value.trim().toUpperCase(), last_name: $('drvLast').value.trim().toUpperCase(),
+                  hometown: $('drvHometown').value.trim() || null, state: $('drvState').value.trim() || null,
+                  sponsors: $('drvSponsors').value.trim() || null };
+    const file = $('drvPhotoFile').files[0];
+    if (file) {
+      const path = `${editingDriver.id}/${Date.now()}.jpg`;
+      const up = await sb.storage.from(BUCKET).upload(path, await squareJpeg(file), { contentType: 'image/jpeg' });
+      if (up.error) throw up.error;
+      upd.photo_path = path;
+    }
+    const { data, error } = await sb.from('drivers').update(upd).eq('id', editingDriver.id).select().single();
+    if (error) throw error;
+    msg($('drvMsg'), 'Saved.', 'ok'); openDriver(data); searchDrivers();
+  } catch (err) { fail($('drvMsg'), err); }
+});
+$('drvDelete').addEventListener('click', async () => {
+  if (!editingDriver || !confirm(`Delete ${titleCase(editingDriver.first_name + ' ' + editingDriver.last_name)} and all their entries?`)) return;
+  const { error } = await sb.from('drivers').delete().eq('id', editingDriver.id);
+  if (error) return fail($('drvMsg'), error);
+  $('drvForm').classList.add('hidden'); editingDriver = null; searchDrivers();
+});
+// =====================================================================
+// PHOTO IMPORT (old headshots folder → Supabase Storage)
+// =====================================================================
+let photoPlan = [];
+const nameKey = (s) => (s || '').toLowerCase().replace(/[^a-z]/g, '');
+
+async function fetchAll(table, cols) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select(cols).range(from, from + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
+// Shrink to fit 800×800 (keeps the whole picture — no cropping), as JPEG
+async function fitJpeg(file, max = 800) {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('could not convert image')), 'image/jpeg', 0.88));
+}
+
+async function buildPhotoPlan() {
+  photoPlan = []; $('photoUpload').disabled = true; msg($('photoMsg'), '');
+  const files = [...$('photoFiles').files].filter((f) =>
+    /\.(jpe?g|png|webp)$/i.test(f.name) && !/^noimage/i.test(f.name) && !f.name.startsWith('.'));
+  if (!files.length) return msg($('photoSummary'), 'No images found in that folder.', 'error');
+  msg($('photoSummary'), `Matching ${files.length} images…`);
+  try {
+    const [drivers, pre] = await Promise.all([
+      fetchAll('drivers', 'id,liverc_name,first_name,last_name,photo_path'),
+      fetchAll('entries_pre', 'driver_id,source').catch(() => []),   // file names from the text-file import
+    ]);
+    const byId = new Map(drivers.map((d) => [d.id, d]));
+    const keyMap = new Map();   // name key → Set of driver ids
+    const add = (k, id) => { if (!k) return; if (!keyMap.has(k)) keyMap.set(k, new Set()); keyMap.get(k).add(id); };
+    for (const d of drivers) {
+      add(nameKey(d.liverc_name), d.id);
+      add(nameKey(d.first_name + d.last_name), d.id);
+      add(nameKey(d.last_name + d.first_name), d.id);
+    }
+    for (const p of pre) {
+      for (const f of (p.source || '').replace(/^old app:\s*/i, '').split(',')) add(nameKey(f.trim().replace(/\.txt$/i, '')), p.driver_id);
+    }
+
+    const perDriver = new Map(); const unmatched = [];
+    for (const f of files) {
+      const ids = keyMap.get(nameKey(f.name.replace(/\.[^.]+$/, '')));
+      if (!ids || ids.size !== 1) { unmatched.push(f.name); continue; }
+      const id = [...ids][0];
+      if (!perDriver.has(id)) perDriver.set(id, []);
+      perDriver.get(id).push(f);
+    }
+    // Best file per driver: JPEG over PNG, then newest, then largest
+    const rank = (f) => [/\.jpe?g$/i.test(f.name) ? 1 : 0, f.lastModified, f.size];
+    const better = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < 3; i++) if (ra[i] !== rb[i]) return ra[i] > rb[i] ? a : b; return a; };
+    const replace = $('photoReplace').checked;
+    for (const [id, fs] of perDriver) {
+      const d = byId.get(id); const file = fs.reduce(better);
+      photoPlan.push({ driver: d, file, others: fs.filter((f) => f !== file).map((f) => f.name),
+                       status: d.photo_path && !replace ? 'skip' : 'ready' });
+    }
+    photoPlan.sort((a, b) => a.driver.liverc_name.localeCompare(b.driver.liverc_name));
+    renderPhotoPlan(unmatched);
+  } catch (err) { fail($('photoSummary'), err); }
+}
+
+function renderPhotoPlan(unmatched) {
+  const ready = photoPlan.filter((p) => p.status === 'ready').length;
+  const skip = photoPlan.filter((p) => p.status === 'skip').length;
+  msg($('photoSummary'), `${photoPlan.length} drivers matched — ${ready} to upload` +
+      (skip ? `, ${skip} skipped (already have a photo)` : '') + `. ${unmatched.length} files had no matching driver.`, ready ? 'ok' : '');
+  $('photoUpload').disabled = !ready;
+  $('photoUpload').textContent = `Upload ${ready} photo${ready === 1 ? '' : 's'}`;
+  $('photoPlanCard').classList.toggle('hidden', !photoPlan.length);
+  $('photoRows').replaceChildren(...photoPlan.map((p) => {
+    p.row = h('td', { class: 'muted' }, p.status === 'skip' ? 'Has photo — skipped' : 'Ready');
+    return h('tr', {},
+      h('td', {}, h('img', { class: 'thumb', loading: 'lazy', src: URL.createObjectURL(p.file), alt: '' })),
+      h('td', {}, p.file.name, p.others.length ? h('div', { class: 'muted' }, 'also: ' + p.others.join(', ')) : null),
+      h('td', {}, h('strong', {}, titleCase(`${p.driver.first_name} ${p.driver.last_name}`))),
+      p.row);
+  }));
+  $('photoUnmatchedCard').classList.toggle('hidden', !unmatched.length);
+  $('photoUnmatched').textContent = unmatched.sort().join(', ');
+}
+
+$('photoFiles').addEventListener('change', buildPhotoPlan);
+$('photoReplace').addEventListener('change', () => { if ($('photoFiles').files.length) buildPhotoPlan(); });
+
+$('photoUpload').addEventListener('click', async () => {
+  const todo = photoPlan.filter((p) => p.status === 'ready');
+  if (!todo.length || !confirm(`Upload ${todo.length} photos to Supabase and attach them to the drivers?`)) return;
+  $('photoUpload').disabled = true; $('photoFiles').disabled = true;
+  let done = 0, failed = 0;
+  const worker = async () => {
+    while (todo.length) {
+      const p = todo.shift();
+      p.row.textContent = 'Uploading…';
+      try {
+        const blob = await fitJpeg(p.file);
+        const path = `${p.driver.id}/${Date.now()}-import.jpg`;
+        const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+        if (up.error) throw up.error;
+        const { error } = await sb.from('drivers').update({ photo_path: path }).eq('id', p.driver.id);
+        if (error) throw error;
+        p.status = 'done'; p.row.textContent = '✓ Uploaded'; p.row.className = 'ok'; done++;
+      } catch (err) {
+        p.status = 'error'; p.row.textContent = '✗ ' + (err.message || err); p.row.className = 'msg error'; failed++;
+      }
+      msg($('photoMsg'), `Uploaded ${done}${failed ? `, ${failed} failed` : ''}…`);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);   // 3 at a time
+  msg($('photoMsg'), `Finished: ${done} photos uploaded${failed ? `, ${failed} failed (see list)` : ''}.`, failed ? 'error' : 'ok');
+  $('photoFiles').disabled = false;
+});
+</script>
+</body>
+</html>
