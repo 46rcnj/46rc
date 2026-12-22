@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>46RC Check-in — Admin</title>
+<title>46RC Profile Admin</title>
 <style>
   :root {
     --bg:#f4f5f7; --card:#fff; --text:#111827; --muted:#6b7280; --border:#e5e7eb;
@@ -57,7 +57,7 @@
 <body>
 <main>
   <header>
-    <h1>RC Check-in <span>Admin</span></h1>
+    <h1>46RC Profile <span>Admin</span></h1>
     <div class="row">
       <a id="kioskLink" href="index.html" target="_blank" class="muted">Open kiosk ↗</a>
       <button id="signOutBtn" class="secondary small hidden">Sign out</button>
@@ -265,8 +265,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 // ▼▼ Paste your values from Supabase → Project Settings → API (same as index.html) ▼▼
-  const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
+const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
 // ▲▲ Never use the service_role / secret key here ▲▲
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);

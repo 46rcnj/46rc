@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d10">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>46RC Driver Check-in</title>
+<title>Driver Check-in</title>
 <style>
   :root {
     --bg:#0b0d10; --panel:#15181d; --panel-2:#1d2128; --text:#f5f6f7; --muted:#9aa3ad;
@@ -15,7 +15,11 @@
   html, body { margin:0; height:100%; }
   body { background:var(--bg); color:var(--text); font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
   main { max-width:760px; margin:0 auto; padding:16px 16px calc(32px + env(safe-area-inset-bottom)); min-height:100%; }
+  .brand { text-align:center; margin:2px 0 14px; }
+  .brand img { height:clamp(64px, 16vw, 120px); width:auto; max-width:100%; }
   .bar { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+  @media (max-width:520px) { .event-name { white-space:normal; } }
+  .lbl { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-right:6px; }
   .bar .event { flex:1; min-width:0; }
   .event-name { font-weight:800; font-size:1.15rem; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .event-meta { color:var(--muted); font-size:.85rem; }
@@ -67,7 +71,7 @@
   .actions > button { flex:1; }
   .msg { min-height:1.4em; margin:10px 0 0; color:var(--muted); }
   .msg.error { color:var(--danger); }
-  .center { text-align:center; padding-top:12vh; }
+  .center { text-align:center; padding-top:6vh; }
   .big-clock { font-size:3rem; font-weight:800; margin:18px 0 4px; font-variant-numeric:tabular-nums; }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--r); padding:18px; }
   .done-card { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
@@ -97,6 +101,8 @@
 <body>
 <main>
   <!-- ===== Header (shown when an event is open) ===== -->
+  <header class="brand"><img src="logo.png" alt="46 RC Productions"></header>
+
   <div id="eventBar" class="bar hidden">
     <div class="event">
       <div class="event-name" id="evName"></div>
@@ -117,12 +123,12 @@
 
   <!-- ===== Search ===== -->
   <section id="screenSearch" class="hidden">
-    <h1>Find your name</h1>
+    <h1>Look Up Your Racer Profile and Photo</h1>
     <p class="lead">Type your name as it appears in LiveRC, then press Enter or tap your name.</p>
     <input id="search" class="search-input" type="search" placeholder="e.g. Eugene Lamont" autocomplete="off"
            autocapitalize="words" spellcheck="false" enterkeyhint="go">
     <div id="results" class="results"></div>
-    <p class="hint" id="searchHint">Can't find yourself? Try just your last name. Names come from LiveRC — if you're not listed, see the 46RC.</p>
+    <p class="hint" id="searchHint">Can't find yourself? Try just your last name. Names come from LiveRC — if you're not listed, see 46RC Team.</p>
   </section>
 
   <!-- ===== Profile ===== -->
@@ -212,8 +218,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 // ▼▼ Paste your values from Supabase → Project Settings → API (same as admin.html) ▼▼
-  const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
+const SUPABASE_URL = 'https://vzzfmwixeyclbbgpqaku.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
 // ▲▲ Never use the service_role / secret key here ▲▲
 
 // The kiosk is always "public": never reuse an admin login from the same browser.
@@ -294,8 +300,8 @@ setInterval(refreshStatus, 30000);
 setInterval(() => { $('clock').textContent = new Date(serverNow()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, 1000);
 
 function renderEventBar(open) {
-  $('evName').textContent = event.name;
-  $('evMeta').textContent = `${event.track} · open until ${fmtTime(Date.parse(event.ends_at))}`;
+  $('evName').replaceChildren(h('span', { class: 'lbl' }, 'Event'), event.name);
+  $('evMeta').replaceChildren(h('span', { class: 'lbl' }, 'Track'), `${event.track} · open until ${fmtTime(Date.parse(event.ends_at))}`);
   $('evType').textContent = event.race_type;
   const pick = $('evPicker');
   pick.classList.toggle('hidden', open.length < 2);
