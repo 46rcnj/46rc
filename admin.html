@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>46RC Profile Admin</title>
+<title>46RC Racer Profile Console</title>
 <style>
   :root {
     --bg:#f4f5f7; --card:#fff; --text:#111827; --muted:#6b7280; --border:#e5e7eb;
@@ -15,6 +15,8 @@
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
   main { max-width:1000px; margin:0 auto; padding:16px 16px 64px; }
+  .brand { text-align:center; margin:4px 0 10px; }
+  .brand img { height:clamp(56px, 12vw, 96px); width:auto; max-width:100%; }
   header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
   h1 { font-size:1.35rem; margin:0; } h1 span { color:var(--accent); }
   h2 { font-size:1.1rem; margin:0 0 12px; } h3 { font-size:1rem; margin:0 0 8px; }
@@ -56,8 +58,9 @@
 </head>
 <body>
 <main>
+  <div class="brand"><img src="logo.png" alt="46 RC Productions"></div>
   <header>
-    <h1>46RC Profile <span>Admin</span></h1>
+    <h1>46RC Racer Profile <span>Console</span></h1>
     <div class="row">
       <a id="kioskLink" href="index.html" target="_blank" class="muted">Open kiosk ↗</a>
       <button id="signOutBtn" class="secondary small hidden">Sign out</button>
