@@ -95,7 +95,7 @@
           <label>Track<select id="evTrack" required></select></label>
           <label>Race type
             <select id="evType">
-              <option>Regular</option><option>Team</option><option>Spec</option>
+              <option value="Regular">Regular Race</option><option value="Team">Team Race</option><option value="Spec">Spec</option>
             </select>
           </label>
           <label>Kiosk opens<input id="evStart" type="datetime-local" required></label>
@@ -271,6 +271,9 @@ const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const BUCKET = 'headshots';
+const RACE_LABEL = { Regular: 'Regular Race', Team: 'Team Race', Spec: 'Spec' };   // what people see; the database keeps Regular/Team/Spec
+const raceLabel = (t) => RACE_LABEL[t] || t;
+
 
 // ---------- tiny helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -376,8 +379,8 @@ function renderEventClassChecks() {
 }
 function renderTypeHint() {
   $('evTypeHint').textContent = $('evType').value === 'Regular'
-    ? 'Regular: drivers pick a chassis brand for each class.'
-    : `${$('evType').value}: no chassis dropdown for drivers.`;
+    ? 'Regular Race: drivers pick a chassis brand for each class.'
+    : `${raceLabel($('evType').value)}: no chassis dropdown for drivers.`;
 }
 $('evTrack').addEventListener('change', renderEventClassChecks);
 $('evType').addEventListener('change', renderTypeHint);
@@ -425,7 +428,7 @@ async function loadEvents() {
       h('td', {}, h('strong', {}, ev.name), h('div', { class: 'muted' },
         ev.event_classes.map((x) => classes.find((c) => c.id === x.class_id)?.name).filter(Boolean).join(', ') || 'No classes')),
       h('td', {}, ev.tracks?.name || ''),
-      h('td', {}, ev.race_type),
+      h('td', {}, raceLabel(ev.race_type)),
       h('td', { class: 'muted' }, `${fmt(ev.starts_at)} → ${fmt(ev.ends_at)}`),
       h('td', {}, h('span', { class: 'badge ' + status }, status)),
       h('td', {}, ev.entries?.[0]?.count ?? 0),

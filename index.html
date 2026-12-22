@@ -18,11 +18,10 @@
   .brand { text-align:center; margin:2px 0 14px; }
   .brand img { height:clamp(64px, 16vw, 120px); width:auto; max-width:100%; }
   .bar { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
-  @media (max-width:520px) { .event-name { white-space:normal; } }
-  .lbl { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-right:6px; }
+  .lbl { font-size:.95rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); margin-right:8px; }
   .bar .event { flex:1; min-width:0; }
-  .event-name { font-weight:800; font-size:1.15rem; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .event-meta { color:var(--muted); font-size:.85rem; }
+  .event-name { font-weight:800; font-size:1.15rem; letter-spacing:.01em; line-height:1.25; overflow-wrap:anywhere; }
+  .event-meta { color:var(--text); font-size:1rem; font-weight:600; margin-top:2px; }
   .pill { font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:3px 9px; border-radius:99px; background:var(--accent-soft); color:var(--accent); }
   h1 { font-size:clamp(1.6rem, 5vw, 2.3rem); margin:0 0 6px; line-height:1.1; }
   h2 { font-size:1.05rem; margin:22px 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:700; }
@@ -225,6 +224,9 @@ const SUPABASE_KEY = 'sb_publishable_wDj1CbxQhR3ig0FIlvTttg_2L7A2Hen';
 // The kiosk is always "public": never reuse an admin login from the same browser.
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const BUCKET = 'headshots';
+const RACE_LABEL = { Regular: 'Regular Race', Team: 'Team Race', Spec: 'Spec' };   // what people see; the database keeps Regular/Team/Spec
+const raceLabel = (t) => RACE_LABEL[t] || t;
+
 const IDLE_MS = 120000;        // return to search after 2 min of no activity
 const DONE_MS = 20000;         // auto-return from the confirmation screen
 
@@ -301,8 +303,8 @@ setInterval(() => { $('clock').textContent = new Date(serverNow()).toLocaleTimeS
 
 function renderEventBar(open) {
   $('evName').replaceChildren(h('span', { class: 'lbl' }, 'Event'), event.name);
-  $('evMeta').replaceChildren(h('span', { class: 'lbl' }, 'Track'), `${event.track} · open until ${fmtTime(Date.parse(event.ends_at))}`);
-  $('evType').textContent = event.race_type;
+  $('evMeta').replaceChildren(h('span', { class: 'lbl' }, 'Track'), event.track);
+  $('evType').textContent = raceLabel(event.race_type);
   const pick = $('evPicker');
   pick.classList.toggle('hidden', open.length < 2);
   pick.replaceChildren(...open.map((e) => h('option', { value: e.id, selected: e.id === event.id }, e.name)));
