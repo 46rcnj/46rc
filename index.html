@@ -626,6 +626,21 @@ function loadBg() {
 }
 { const saved = store.get('kioskRemoveBg'); if (saved !== null) $('bgToggle').checked = saved === '1'; }
 // Remove faint "speckle" pixels and anything not connected to the person.
+// Put the cut-out person on a solid black background → ordinary 800×800 JPEG (same on kiosk + admin)
+const CUTOUT_BG = '#000000';
+async function onBackground(pngBlob, color = CUTOUT_BG) {
+  const img = await createImageBitmap(pngBlob);
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = color; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('could not build photo')), 'image/jpeg', 0.9));
+}
+// Full pipeline used by both pages: remove background → clean speckles → black background
+async function removeBackgroundToBlack(lib, input) {
+  const raw = await lib.removeBackground(input, { model: BG_MODEL, output: { format: 'image/png' } });
+  return onBackground(await cleanCutout(raw));
+}
 async function cleanCutout(pngBlob, { lo = 40, hi = 170, keepRatio = 0.08 } = {}) {
   const img = await createImageBitmap(pngBlob);
   const w = img.width, h = img.height, n = w * h;
@@ -673,8 +688,7 @@ async function runRemoval() {
   $('camMsg').textContent = 'Removing background… (the first one after starting the kiosk can take up to a minute)';
   try {
     const lib = await loadBg();
-    const raw = await lib.removeBackground(shot, { model: BG_MODEL, output: { format: 'image/png' } });
-    const out = await cleanCutout(raw);   // drop background speckles and stray bits
+    const out = await removeBackgroundToBlack(lib, shot);
     if (seq !== removalSeq) return;
     shotCutout = out;
     if ($('bgToggle').checked) showShot(out);

@@ -723,8 +723,8 @@ $('drvForm').addEventListener('submit', async (e) => {
                   sponsors: $('drvSponsors').value.trim() || null };
     const file = $('drvPhotoFile').files[0];
     if (drvPending) {
-      const path = `${editingDriver.id}/${Date.now()}-nobg.png`;
-      const up = await sb.storage.from(BUCKET).upload(path, drvPending, { contentType: 'image/png' });
+      const path = `${editingDriver.id}/${Date.now()}-black.jpg`;
+      const up = await sb.storage.from(BUCKET).upload(path, drvPending, { contentType: 'image/jpeg' });
       if (up.error) throw up.error;
       upd.photo_path = path;
     } else if (file) {
@@ -774,6 +774,21 @@ function loadBg() {
   return bgReady;
 }
 // Remove faint "speckle" pixels and anything not connected to the person.
+// Put the cut-out person on a solid black background → ordinary 800×800 JPEG (same on kiosk + admin)
+const CUTOUT_BG = '#000000';
+async function onBackground(pngBlob, color = CUTOUT_BG) {
+  const img = await createImageBitmap(pngBlob);
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = color; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('could not build photo')), 'image/jpeg', 0.9));
+}
+// Full pipeline used by both pages: remove background → clean speckles → black background
+async function removeBackgroundToBlack(lib, input) {
+  const raw = await lib.removeBackground(input, { model: BG_MODEL, output: { format: 'image/png' } });
+  return onBackground(await cleanCutout(raw));
+}
 async function cleanCutout(pngBlob, { lo = 40, hi = 170, keepRatio = 0.08 } = {}) {
   const img = await createImageBitmap(pngBlob);
   const w = img.width, h = img.height, n = w * h;
@@ -841,11 +856,10 @@ $('drvBgBtn').addEventListener('click', async () => {
       input = await r.blob();
     }
     const lib = await loadBg();
-    const raw = await lib.removeBackground(input, { model: BG_MODEL, output: { format: 'image/png' } });
-    const out = await cleanCutout(raw);
+    const out = await removeBackgroundToBlack(lib, input);
     if (seq !== bgSeq) return;            // driver closed/changed meanwhile
     drvPending = out;
-    showDrvPhoto(URL.createObjectURL(out), true);
+    showDrvPhoto(URL.createObjectURL(out), false);
     $('drvBgUndo').classList.remove('hidden');
     $('drvBgMsg').textContent = 'Background removed — click Save driver to keep it.';
   } catch (err) {
