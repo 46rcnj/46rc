@@ -49,6 +49,8 @@
   .checks label { display:flex; gap:6px; align-items:center; color:var(--text); font-size:.95rem; margin:0; }
   .thumb { width:44px; height:44px; border-radius:8px; object-fit:cover; background:var(--border); display:block; }
   .photo-lg { width:160px; height:160px; border-radius:12px; object-fit:cover; background:var(--border); display:block; }
+  .photo-lg.checker { background:repeating-conic-gradient(#d1d5db 0 25%, #f3f4f6 0 50%) 0 0/16px 16px; }
+  @media (prefers-color-scheme: dark) { .photo-lg.checker { background:repeating-conic-gradient(#2a2f37 0 25%, #171a20 0 50%) 0 0/16px 16px; } }
   .hidden { display:none !important; }
   .list-item { display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--border); }
   .list-item:last-child { border-bottom:0; }
@@ -244,6 +246,11 @@
         <div class="row" style="align-items:flex-start; gap:16px">
           <div>
             <img id="drvPhoto" class="photo-lg" alt="">
+            <div class="row" style="margin-top:8px">
+              <button type="button" id="drvBgBtn" class="secondary small">Remove background</button>
+              <button type="button" id="drvBgUndo" class="secondary small hidden">Undo</button>
+            </div>
+            <p id="drvBgMsg" class="muted" style="max-width:200px; margin:6px 0"></p>
             <label style="margin-top:8px">Replace photo<input id="drvPhotoFile" type="file" accept="image/*"></label>
           </div>
           <div class="grow">
@@ -686,7 +693,9 @@ async function openDriver(d) {
   $('drvTitle').textContent = titleCase(`${d.first_name} ${d.last_name}`);
   $('drvFirst').value = d.first_name; $('drvLast').value = d.last_name;
   $('drvHometown').value = d.hometown || ''; $('drvState').value = d.state || ''; $('drvSponsors').value = d.sponsors || '';
-  $('drvLiverc').textContent = d.liverc_name; $('drvPhoto').src = photoUrl(d.photo_path); $('drvPhotoFile').value = '';
+  $('drvLiverc').textContent = d.liverc_name; $('drvPhotoFile').value = '';
+  drvPending = null; bgSeq++; showDrvPhoto(photoUrl(d.photo_path), (d.photo_path || '').endsWith('.png'));
+  $('drvBgUndo').classList.add('hidden'); $('drvBgBtn').disabled = false; $('drvBgMsg').textContent = '';
   $('drvForm').classList.remove('hidden'); $('drvForm').scrollIntoView({ behavior: 'smooth' });
   loadDriverEntries();
 }
@@ -713,7 +722,12 @@ $('drvForm').addEventListener('submit', async (e) => {
                   hometown: $('drvHometown').value.trim() || null, state: $('drvState').value.trim() || null,
                   sponsors: $('drvSponsors').value.trim() || null };
     const file = $('drvPhotoFile').files[0];
-    if (file) {
+    if (drvPending) {
+      const path = `${editingDriver.id}/${Date.now()}-nobg.png`;
+      const up = await sb.storage.from(BUCKET).upload(path, drvPending, { contentType: 'image/png' });
+      if (up.error) throw up.error;
+      upd.photo_path = path;
+    } else if (file) {
       const path = `${editingDriver.id}/${Date.now()}.jpg`;
       const up = await sb.storage.from(BUCKET).upload(path, await squareJpeg(file), { contentType: 'image/jpeg' });
       if (up.error) throw up.error;
@@ -721,7 +735,7 @@ $('drvForm').addEventListener('submit', async (e) => {
     }
     const { data, error } = await sb.from('drivers').update(upd).eq('id', editingDriver.id).select().single();
     if (error) throw error;
-    msg($('drvMsg'), 'Saved.', 'ok'); openDriver(data); searchDrivers();
+    openDriver(data); searchDrivers(); msg($('drvMsg'), 'Saved.', 'ok');
   } catch (err) { fail($('drvMsg'), err); }
 });
 $('drvDelete').addEventListener('click', async () => {
@@ -730,6 +744,126 @@ $('drvDelete').addEventListener('click', async () => {
   if (error) return fail($('drvMsg'), error);
   $('drvForm').classList.add('hidden'); editingDriver = null; searchDrivers();
 });
+// ---------- remove background on a driver's photo (same engine + clean-up as the kiosk) ----------
+const BG_MODEL = 'medium';   // better edges than 'small'; ~88 MB one-time download, then cached
+let bgReady = null;
+function loadBg() {
+  if (!bgReady) {
+    bgReady = (async () => {
+      if (location.protocol === 'file:') {
+        throw new Error('this page was opened as a file — open it from its web address (https://… or http://localhost…) to use background removal');
+      }
+      let lib;
+      try {
+        await new Promise((res, rej) => {                                  // bg-removal.js hosted next to this page
+          const sc = document.createElement('script');
+          sc.src = 'bg-removal.js'; sc.onload = res; sc.onerror = () => rej(new Error('bg-removal.js not found next to index.html'));
+          document.head.append(sc);
+        });
+        lib = window.imglyBackgroundRemoval;
+      } catch (e) {
+        console.warn(e.message + ' — trying CDN');
+        try { lib = await import('https://esm.sh/@imgly/background-removal@1.4.5'); }
+        catch (e2) { throw new Error(e.message + '; CDN copy also failed (' + (e2?.message || e2) + ')'); }
+      }
+      await lib.preload({ model: BG_MODEL }).catch((e) => console.warn('bg model preload failed:', e));
+      return lib;
+    })();
+    bgReady.catch(() => { bgReady = null; });   // allow a retry next time
+  }
+  return bgReady;
+}
+// Remove faint "speckle" pixels and anything not connected to the person.
+async function cleanCutout(pngBlob, { lo = 40, hi = 170, keepRatio = 0.08 } = {}) {
+  const img = await createImageBitmap(pngBlob);
+  const w = img.width, h = img.height, n = w * h;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, w, h), px = data.data;
+  // 1. Contrast-stretch the alpha: faint pixels → fully clear, strong ones → solid, keep a soft edge between
+  const a = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) {
+    const v = px[i * 4 + 3];
+    a[i] = v <= lo ? 0 : v >= hi ? 255 : Math.round((v - lo) * 255 / (hi - lo));
+  }
+  // 2. Label connected blobs (4-neighbour flood fill)
+  const label = new Int32Array(n), sizes = [0], stack = new Int32Array(n);
+  let next = 0;
+  for (let s = 0; s < n; s++) {
+    if (!a[s] || label[s]) continue;
+    next++; let top = 0, size = 0; stack[top++] = s; label[s] = next;
+    while (top) {
+      const p = stack[--top]; size++;
+      const x = p % w;
+      if (x > 0     && a[p - 1] && !label[p - 1]) { label[p - 1] = next; stack[top++] = p - 1; }
+      if (x < w - 1 && a[p + 1] && !label[p + 1]) { label[p + 1] = next; stack[top++] = p + 1; }
+      if (p >= w    && a[p - w] && !label[p - w]) { label[p - w] = next; stack[top++] = p - w; }
+      if (p < n - w && a[p + w] && !label[p + w]) { label[p + w] = next; stack[top++] = p + w; }
+    }
+    sizes.push(size);
+  }
+  // 3. Keep the biggest blob (the person) and any blob at least keepRatio of its size (e.g. a raised hand)
+  const biggest = Math.max(0, ...sizes);
+  const keep = sizes.map((s) => s > 0 && s >= biggest * keepRatio);
+  for (let i = 0; i < n; i++) px[i * 4 + 3] = keep[label[i]] ? a[i] : 0;
+  ctx.putImageData(data, 0, 0);
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('cleanup failed')), 'image/png'));
+}
+
+
+let drvPending = null, bgSeq = 0;   // cut-out waiting for "Save driver"
+function showDrvPhoto(src, transparent) {
+  $('drvPhoto').src = src || '';
+  $('drvPhoto').classList.toggle('checker', !!transparent);
+}
+function currentDrvSource() {
+  const f = $('drvPhotoFile').files[0];
+  return f ? { file: f } : (editingDriver?.photo_path ? { url: photoUrl(editingDriver.photo_path) } : null);
+}
+$('drvPhotoFile').addEventListener('change', () => {
+  drvPending = null; bgSeq++; $('drvBgUndo').classList.add('hidden'); $('drvBgBtn').disabled = false;
+  const f = $('drvPhotoFile').files[0];
+  if (f) { showDrvPhoto(URL.createObjectURL(f), false); $('drvBgMsg').textContent = 'New photo chosen — Save driver to keep it.'; }
+});
+$('drvBgBtn').addEventListener('click', async () => {
+  const src = currentDrvSource();
+  if (!src) { $('drvBgMsg').textContent = 'This driver has no photo yet — choose one under Replace photo first.'; return; }
+  const seq = ++bgSeq;
+  $('drvBgBtn').disabled = true;
+  $('drvBgMsg').textContent = 'Removing background… (the first one can take up to a minute)';
+  try {
+    let input;
+    if (src.file) input = await squareJpeg(src.file);
+    else {
+      const r = await fetch(src.url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('could not load the current photo (' + r.status + ')');
+      input = await r.blob();
+    }
+    const lib = await loadBg();
+    const raw = await lib.removeBackground(input, { model: BG_MODEL, output: { format: 'image/png' } });
+    const out = await cleanCutout(raw);
+    if (seq !== bgSeq) return;            // driver closed/changed meanwhile
+    drvPending = out;
+    showDrvPhoto(URL.createObjectURL(out), true);
+    $('drvBgUndo').classList.remove('hidden');
+    $('drvBgMsg').textContent = 'Background removed — click Save driver to keep it.';
+  } catch (err) {
+    if (seq !== bgSeq) return;
+    console.error('Background removal failed:', err);
+    $('drvBgMsg').textContent = 'Couldn’t remove the background: ' + (err.message || err);
+  } finally {
+    if (seq === bgSeq) $('drvBgBtn').disabled = false;
+  }
+});
+$('drvBgUndo').addEventListener('click', () => {
+  drvPending = null; bgSeq++; $('drvBgBtn').disabled = false; $('drvBgUndo').classList.add('hidden');
+  const f = $('drvPhotoFile').files[0];
+  if (f) showDrvPhoto(URL.createObjectURL(f), false);
+  else showDrvPhoto(photoUrl(editingDriver?.photo_path), (editingDriver?.photo_path || '').endsWith('.png'));
+  $('drvBgMsg').textContent = 'Back to the original photo.';
+});
+
 // =====================================================================
 // PHOTO IMPORT (old headshots folder → Supabase Storage)
 // =====================================================================
