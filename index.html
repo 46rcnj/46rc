@@ -46,6 +46,9 @@
   .result .nm { font-size:1.15rem; }
   .result .sub { font-size:.82rem; color:var(--muted); font-weight:500; }
   .result .sub.saved { color:var(--ok); }
+  .result .raced, .raced-at { font-size:.82rem; color:var(--text); font-weight:500; opacity:.85; }
+  .raced-at { margin-top:4px; }
+  .raced b, .raced-at b { color:var(--accent); font-weight:700; }
   .result kbd { font:600 .75rem/1 inherit; color:var(--accent); border:1px solid var(--accent); border-radius:6px; padding:4px 6px; }
   .avatar { width:50px; height:50px; border-radius:50%; object-fit:cover; background:var(--panel-2); flex:none;
             display:grid; place-items:center; font-weight:800; color:var(--muted); }
@@ -137,6 +140,7 @@
       <div style="flex:1; min-width:200px">
         <h1 id="pName"></h1>
         <div class="liverc-note">Name as listed in LiveRC</div>
+        <div class="raced-at hidden" id="pTracks"></div>
         <div class="photo-actions" style="margin-top:12px; flex-direction:row; flex-wrap:wrap">
           <button id="camBtn" type="button">📷 Take headshot</button>
           <label class="btn" for="photoFile">Upload photo</label>
@@ -343,6 +347,7 @@ async function runSearch() {
     r.photo_path ? h('img', { class: 'avatar', src: photoUrl(r.photo_path), alt: '' }) : h('div', { class: 'avatar' }, initials(r.first_name, r.last_name)),
     h('div', { class: 'who' },
       h('div', { class: 'nm' }, fullName(r.first_name, r.last_name)),
+      r.tracks ? h('div', { class: 'raced' }, h('b', {}, 'Raced at '), r.tracks) : null,
       h('div', { class: 'sub' + (r.driver_id ? ' saved' : '') }, r.driver_id ? '✓ Profile saved — tap to review' : 'New — tap to set up your profile')),
     i === 0 ? h('kbd', {}, 'Enter ↵') : null)));
   if (!data.length) $('results').append(h('p', { class: 'hint' }, `No LiveRC names match “${q}”.`));
@@ -356,6 +361,8 @@ async function openProfile(r) {
   current = { r, driver: null, entries: [] }; newPhoto = null;
   setMsg($('saveMsg'), '');
   $('pName').textContent = fullName(r.first_name, r.last_name);
+  $('pTracks').classList.toggle('hidden', !r.tracks);
+  $('pTracks').replaceChildren(h('b', {}, 'Raced at '), r.tracks || '');
   $('profileForm').reset();
   if (r.driver_id) {
     const [d, en] = await Promise.all([

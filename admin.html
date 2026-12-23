@@ -607,7 +607,8 @@ const searchLr = debounce(async () => {
   const { data, error } = await sb.rpc('search_liverc', { q });
   if (error) return fail($('lrMsg'), error);
   $('lrResults').replaceChildren(...data.map((r) => h('div', { class: 'list-item' },
-    h('span', { class: 'grow' }, r.sort_name, r.driver_id ? h('span', { class: 'muted' }, '  · has profile') : null),
+    h('span', { class: 'grow' }, r.sort_name, r.driver_id ? h('span', { class: 'muted' }, '  · has profile') : null,
+      r.tracks ? h('div', { class: 'muted' }, 'Raced at ' + r.tracks) : null),
     r.driver_id ? null : h('button', { class: 'danger small', onclick: async () => {
       if (!confirm(`Remove “${r.sort_name}” from the LiveRC list?`)) return;
       const { error } = await sb.from('liverc_names').delete().eq('sort_name', r.sort_name);
