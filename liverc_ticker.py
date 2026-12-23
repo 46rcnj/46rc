@@ -46,7 +46,26 @@ DRIVERS_DIR  = "headshots"   # folder containing driver photos, e.g. johnsmith.j
 DRIVERS_TXT_DIR = "drivers"  # folder containing driver brand txt files, e.g. johnsmith.txt
 BRANDS_DIR   = "brands"    # folder containing brand logos, e.g. teamassociated.png
 OP_DRIVER_TIMEOUT = 45     # seconds before an idle driver is removed in Open Practice
+USE_SUPABASE = True        # photos + profile txt from the 46RC Supabase profiles (headshots.py);
+                           # the local headshots/ and drivers/ folders are used as the fallback
 # ─────────────────────────────────────────────────────────────────────────────
+
+# Supabase driver profiles (headshots.py must sit next to this script)
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import headshots as _supa
+except ImportError:
+    _supa = None
+
+def _title(s):
+    return " ".join(w[:1].upper() + w[1:].lower() for w in (s or "").split())
+
+def _card_txt(card):
+    """Supabase profile → the same 'KEY: value' txt format the overlay pages already read."""
+    lines = [("FIRSTNAME", _title(card.get("first_name"))), ("LASTNAME", _title(card.get("last_name"))),
+             ("HOMETOWN", card.get("hometown")), ("STATE", card.get("state")),
+             ("SPONSORS", card.get("sponsors")), ("CHASSIS", card.get("chassis"))]
+    return "\n".join(f"{k}: {' '.join(str(v).split())}" for k, v in lines if v) + "\n"
 
 class C:
     RESET="\033[0m"; BOLD="\033[1m"; GREEN="\033[92m"
@@ -1938,6 +1957,28 @@ class TickerHandler(BaseHTTPRequestHandler):
             if not _re.match(r'^[a-zA-Z0-9._-]+$', filename):
                 self.send_response(403); self.end_headers(); return
             ext = filename.rsplit(".", 1)[-1].lower()
+            stem = filename.rsplit(".", 1)[0]
+            # 1) Supabase profile first: /images/tobyhamson.jpg → photo, /images/tobyhamson.txt → profile
+            if USE_SUPABASE and _supa and ext in ("jpg", "jpeg", "png", "txt") and not stem.lower().startswith("noimage"):
+                try:
+                    if ext == "txt":
+                        card = _supa.driver_card(stem)
+                        data, ct = ((_card_txt(card).encode("utf-8"), "text/plain; charset=utf-8") if card else (None, None))
+                    else:
+                        data, ct = _supa.headshot_bytes(stem)
+                    if data:
+                        if VERBOSE:
+                            print(f"[IMAGES] supabase {filename!r} ({len(data)} bytes)")
+                        self.send_response(200)
+                        self.send_header("Content-Type", ct)
+                        self.send_header("Content-Length", len(data))
+                        self.send_header("Cache-Control", "no-cache")   # new kiosk photos show up
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
+                except Exception as _e:
+                    print(f"[IMAGES] supabase lookup failed for {filename!r}: {_e} — using local files")
+            # 2) Local files (previous behaviour)
             filepath = _os.path.join(DRIVERS_TXT_DIR if ext == "txt" else DRIVERS_DIR, filename)
             # Fallback: if not found in headshots dir, check the script's own directory
             if not _os.path.isfile(filepath) and ext != "txt":
@@ -3004,7 +3045,13 @@ if __name__ == "__main__":
     print(f"Socket: {SOCKET_HOST}")
     print(f"HTTP  : http://localhost:{HTTP_PORT}               ← OBS ticker")
     print(f"        http://localhost:{HTTP_PORT}/title         ← OBS title bar")
-    print(f"        http://localhost:{HTTP_PORT}/driver?pos=1  ← OBS driver card\n")
+    print(f"        http://localhost:{HTTP_PORT}/driver?pos=1  ← OBS driver card")
+    if USE_SUPABASE and _supa:
+        print(f"Photos: Supabase profiles ({_supa.SUPABASE_URL}), local folders as fallback\n")
+    elif USE_SUPABASE:
+        print(f"{C.YELLOW}Photos: headshots.py not found next to this script — using local folders only{C.RESET}\n")
+    else:
+        print("Photos: local folders only (USE_SUPABASE = False)\n")
 
     threading.Thread(target=start_http_server, daemon=True).start()
     print(f"{C.GREEN}✔ HTTP server started at http://localhost:{HTTP_PORT}{C.RESET}\n")
