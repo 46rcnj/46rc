@@ -53,6 +53,9 @@
   .avatar { width:50px; height:50px; border-radius:50%; object-fit:cover; background:var(--panel-2); flex:none;
             display:grid; place-items:center; font-weight:800; color:var(--muted); }
   .hint { color:var(--muted); font-size:.9rem; margin-top:16px; }
+  .not-listed { margin-top:18px; padding-top:14px; border-top:1px solid var(--border); }
+  .not-listed .hint { margin:0 0 10px; }
+  .not-listed button { width:100%; }
   .profile-top { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
   .photo { width:150px; height:150px; border-radius:20px; object-fit:cover; background:var(--panel); border:2px dashed var(--border);
            display:grid; place-items:center; color:var(--muted); font-size:.85rem; text-align:center; flex:none; }
@@ -130,7 +133,27 @@
     <input id="search" class="search-input" type="search" placeholder="e.g. Eugene Lamont" autocomplete="off"
            autocapitalize="words" spellcheck="false" enterkeyhint="go">
     <div id="results" class="results"></div>
-    <p class="hint" id="searchHint">Can't find yourself? Try just your last name. Names come from LiveRC — if you're not listed, see 46RC Team.</p>
+    <div class="not-listed">
+      <p class="hint" id="searchHint">Can't find yourself? Try just your last name first. Names come from LiveRC — if you're still not listed, create your profile here or see the 46RC Team.</p>
+      <button type="button" class="ghost" id="newRacerBtn">Not listed? Create your profile</button>
+    </div>
+  </section>
+
+  <!-- ===== New racer ===== -->
+  <section id="screenNew" class="hidden">
+    <h1>Create Your Racer Profile</h1>
+    <p class="lead">Enter your name <strong>exactly as you register for races on LiveRC</strong>, so your profile and photo match the timing system.</p>
+    <form id="newForm" autocomplete="off">
+      <div class="grid2">
+        <label class="field">First name<input id="nFirst" required maxlength="40" autocapitalize="words" spellcheck="false"></label>
+        <label class="field">Last name<input id="nLast" required maxlength="40" autocapitalize="words" spellcheck="false"></label>
+      </div>
+      <div class="actions">
+        <button type="button" class="ghost" id="newBack">Back</button>
+        <button type="submit" id="newGo">Continue</button>
+      </div>
+      <p id="newMsg" class="msg"></p>
+    </form>
   </section>
 
   <!-- ===== Profile ===== -->
@@ -139,7 +162,7 @@
       <div id="photoBox" class="photo">No photo yet</div>
       <div style="flex:1; min-width:200px">
         <h1 id="pName"></h1>
-        <div class="liverc-note">Name as listed in LiveRC</div>
+        <div class="liverc-note" id="pNote">Name as listed in LiveRC</div>
         <div class="raced-at hidden" id="pTracks"></div>
         <div class="photo-actions" style="margin-top:12px; flex-direction:row; flex-wrap:wrap">
           <button id="camBtn" type="button">📷 Take headshot</button>
@@ -264,7 +287,7 @@ $('states').append(...STATES.map((s) => h('option', { value: s })));
 let screen = '';
 function show(name) {
   screen = name;
-  for (const s of ['Closed', 'Search', 'Profile', 'Done']) $('screen' + s).classList.toggle('hidden', s.toLowerCase() !== name);
+  for (const s of ['Closed', 'Search', 'New', 'Profile', 'Done']) $('screen' + s).classList.toggle('hidden', s.toLowerCase() !== name);
   $('eventBar').classList.toggle('hidden', name === 'closed');
   clearTimeout(doneTimer);
   if (name === 'search') { $('search').value = ''; $('results').replaceChildren(); setTimeout(() => $('search').focus(), 50); }
@@ -353,6 +376,35 @@ async function runSearch() {
   if (!data.length) $('results').append(h('p', { class: 'hint' }, `No LiveRC names match “${q}”.`));
 }
 
+// ---------- new racer (not in the LiveRC list) ----------
+$('newRacerBtn').addEventListener('click', () => {
+  // pre-fill from what they searched: "eugene lamont" → Eugene / Lamont; "lamont" → last name
+  const words = $('search').value.trim().split(/\s+/).filter(Boolean);
+  $('newForm').reset(); setMsg($('newMsg'), '');
+  if (words.length >= 2) { $('nFirst').value = titleCase(words[0]); $('nLast').value = titleCase(words.slice(1).join(' ')); }
+  else if (words.length === 1) { $('nLast').value = titleCase(words[0]); }
+  show('new');
+  setTimeout(() => ($('nFirst').value ? $('nLast') : $('nFirst')).focus(), 60);
+});
+$('newBack').addEventListener('click', () => show('search'));
+$('newForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('newGo').disabled = true; setMsg($('newMsg'), 'Checking…');
+  try {
+    const { data, error } = await sb.rpc('kiosk_add_racer', { p_first: $('nFirst').value, p_last: $('nLast').value });
+    if (error) throw error;
+    const r = data && data[0];
+    if (!r) throw new Error('Something went wrong — please try again.');
+    if (r.existed) {
+      setMsg($('newMsg'), `You're already listed as ${fullName(r.first_name, r.last_name)} — opening your profile…`);
+      await new Promise((res) => setTimeout(res, 1200));
+    }
+    await openProfile({ ...r, tracks: null });
+  } catch (err) {
+    setMsg($('newMsg'), (err.message || String(err)).replace(/^.*?ERROR:\s*/, ''), true);
+  } finally { $('newGo').disabled = false; }
+});
+
 // ---------- profile ----------
 let current = null;     // { liverc row, driver row|null, existing entries }
 let newPhoto = null;    // Blob from camera/upload not yet saved
@@ -361,6 +413,7 @@ async function openProfile(r) {
   current = { r, driver: null, entries: [] }; newPhoto = null;
   setMsg($('saveMsg'), '');
   $('pName').textContent = fullName(r.first_name, r.last_name);
+  $('pNote').textContent = r.existed === false ? 'New racer — name added here (not yet in LiveRC)' : 'Name as listed in LiveRC';
   $('pTracks').classList.toggle('hidden', !r.tracks);
   $('pTracks').replaceChildren(h('b', {}, 'Raced at '), r.tracks || '');
   $('profileForm').reset();
@@ -520,7 +573,7 @@ $('doneBtn').addEventListener('click', () => show('search'));
 let idleTimer;
 function bumpIdle() {
   clearTimeout(idleTimer);
-  if (screen === 'profile') idleTimer = setTimeout(() => { closeCamera(); show('search'); }, IDLE_MS);
+  if (screen === 'profile' || screen === 'new') idleTimer = setTimeout(() => { closeCamera(); show('search'); }, IDLE_MS);
 }
 ['pointerdown', 'keydown', 'input'].forEach((ev) => document.addEventListener(ev, bumpIdle, { passive: true }));
 

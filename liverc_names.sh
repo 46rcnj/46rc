@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# liverc_names.sh - pull every driver name from a LiveRC track's Entry Lists
-#                   and load them into the kiosk's public.liverc_names table.
+# liverc_names.sh - pull every driver name from a LiveRC track's Entry Lists,
+#                   load them into the kiosk's public.liverc_names table, and
+#                   record which drivers raced at that track (public.track_drivers).
 #
 # Usage:
 #   ./liverc_names.sh <track> [options]
@@ -9,6 +10,10 @@
 #   <track>            the LiveRC subdomain, e.g. lcrc  ->  https://lcrc.liverc.com
 #
 # Options:
+#   -t, --track NAME   the kiosk track this LiveRC site belongs to, as named on the
+#                      admin page (e.g. "Park Lane"). Only needed the first time for
+#                      a site whose name differs from the track's; it's remembered.
+#                      Without it, "lcrc" finds the track named LCRC.
 #   -o, --out FILE     SQL file to write        (default: liverc_names_<track>.sql)
 #       --csv FILE     also write a CSV: Driver,Last Name,First Name,Class
 #       --load         run the SQL against your database with psql afterwards
@@ -18,9 +23,12 @@
 #   -h, --help         show this help
 #
 # Examples:
-#   ./liverc_names.sh lcrc                      # writes liverc_names_lcrc.sql
-#   ./liverc_names.sh parklanehobbies --load    # scrape and load in one go
+#   ./liverc_names.sh lcrc                                       # writes liverc_names_lcrc.sql
+#   ./liverc_names.sh parklanehobbies --track "Park Lane" --load # first run for Park Lane
+#   ./liverc_names.sh parklanehobbies --load                     # later runs
 #   ./liverc_names.sh lcrc --csv lcrc_classes.csv
+#
+# Before the first run, run track_drivers_setup.sql once in Supabase -> SQL Editor.
 #
 # Loading (--load) needs psql and your Supabase database connection string:
 #   Supabase -> Project Settings -> Database -> Connection string -> "Session pooler"
@@ -29,8 +37,8 @@
 # terminal session you can run:  export LIVERC_DB_URL='postgresql://...'
 #
 # Without --load, open the .sql file in Supabase -> SQL Editor and press Run.
-# Either way it only ADDS names: names already in liverc_names are left alone,
-# so it is safe to run every week.
+# It only ADDS names (existing names are left alone) and refreshes that track's
+# driver list, so it is safe to run every week.
 #
 # Needs: bash, curl, python3 (standard library only); psql only for --load.
 # =============================================================================
@@ -39,9 +47,10 @@ set -euo pipefail
 usage() { sed -n '2,/^# =====/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
 die()   { echo "Error: $*" >&2; exit 1; }
 
-TRACK=""; OUT=""; CSV=""; LOAD=0; JOBS=4; KEEP=0; FROM_DIR=""
+TRACK=""; KIOSK_TRACK=""; OUT=""; CSV=""; LOAD=0; JOBS=4; KEEP=0; FROM_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    -t|--track) KIOSK_TRACK="${2:?--track needs the kiosk track name}"; shift 2 ;;
     -o|--out)   OUT="${2:?--out needs a file name}"; shift 2 ;;
     --csv)      CSV="${2:?--csv needs a file name}"; shift 2 ;;
     --load)     LOAD=1; shift ;;
@@ -134,11 +143,12 @@ fi
 # -----------------------------------------------------------------------------
 # 2. Pull the names out and write the SQL (and optional CSV)
 # -----------------------------------------------------------------------------
-python3 - "$WORK" "$TRACK" "$OUT" "$CSV" <<'PY'
+python3 - "$WORK" "$TRACK" "$OUT" "$CSV" "$KIOSK_TRACK" <<'PY'
 import csv, glob, html, os, re, sys
+from datetime import date
 from html.parser import HTMLParser
 
-work, track, out_sql, out_csv = sys.argv[1:5]
+work, track, out_sql, out_csv, kiosk_track = sys.argv[1:6]
 
 class EntryList(HTMLParser):
     """Collects (class, registered 'LAST, FIRST', display name) from an Entry List page."""
@@ -175,10 +185,31 @@ class EntryList(HTMLParser):
 
 def clean(s): return re.sub(r"\s+", " ", html.unescape(s or "")).strip()
 
-names = {}          # sort_name -> (last, first, {display: count})
+# Event dates from the events list (LiveRC shows "2019-05-04" on older events, "May 4, 2025" on newer)
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+event_date = {}
+page = open(os.path.join(work, "events.html"), encoding="utf-8", errors="replace").read()
+for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S | re.I):
+    m = re.search(r"view_event&(?:amp;)?id=(\d+)", row)
+    if not m or m.group(1) in event_date:
+        continue
+    text = clean(re.sub(r"<[^>]+>", " ", row))
+    d = None
+    iso = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", text)
+    mdy = re.search(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2}), (\d{4})\b", text, re.I)
+    try:
+        if iso:   d = date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        elif mdy: d = date(int(mdy.group(3)), MONTHS[mdy.group(1).lower()[:3]], int(mdy.group(2)))
+    except ValueError:
+        d = None
+    event_date[m.group(1)] = d
+
+names = {}          # sort_name -> [last, first, {display: count}]
+stats = {}          # sort_name -> {"events": set(), "entries": n, "dates": [dates]}
 pairs = set()       # (sort_name, display, class) for the CSV
 entries = 0
 for f in sorted(glob.glob(os.path.join(work, "entries", "*.html"))):
+    ev_id = os.path.basename(f)[:-5]
     p = EntryList(); p.feed(open(f, encoding="utf-8", errors="replace").read())
     for cls, hidden, display in p.rows:
         if not (hidden or display): continue
@@ -194,33 +225,115 @@ for f in sorted(glob.glob(os.path.join(work, "entries", "*.html"))):
         rec = names.setdefault(sort_name, [last, first, {}])
         rec[2][display] = rec[2].get(display, 0) + 1
         pairs.add((sort_name, display.upper(), cls))
+        st = stats.setdefault(sort_name, {"events": set(), "entries": 0, "dates": []})
+        st["events"].add(ev_id); st["entries"] += 1
+        if event_date.get(ev_id): st["dates"].append(event_date[ev_id])
 
 if not names:
     sys.exit("Error: no driver names found in the Entry Lists - LiveRC's page layout may have changed")
 
 q = lambda s: "'" + s.replace("'", "''") + "'"
-values = ",\n".join(f"({q(k)},{q(v[0])},{q(v[1])})" for k, v in sorted(names.items()))
-sql = f"""-- LiveRC drivers for {track}.liverc.com -> public.liverc_names
+qd = lambda d: f"'{d.isoformat()}'" if d else "null"
+values = ",\n".join(
+    f"({q(k)},{q(v[0])},{q(v[1])},{len(stats[k]['events'])},{stats[k]['entries']},"
+    f"{qd(min(stats[k]['dates'], default=None))},{qd(max(stats[k]['dates'], default=None))})"
+    for k, v in sorted(names.items()))
+# same name match used everywhere: exact registered name, or same last + first name in any format
+MATCH = ("(upper(regexp_replace(trim(x.sort_name), '\\s+', ' ', 'g')) = i.sort_name"
+         " or (upper(trim(x.last_name)) = i.last_name and upper(trim(x.first_name)) = i.first_name))")
+sql = f"""-- LiveRC drivers for {track}.liverc.com -> public.liverc_names + public.track_drivers
 -- {len(names)} registered names from {entries} class entries across every Entry List.
--- Run in Supabase -> SQL Editor (or psql). Safe to re-run: existing names are left as they are.
-with incoming(sort_name, last_name, first_name) as (values
-{values}
-), added as (
+-- Run in Supabase -> SQL Editor (or psql). Safe to re-run.
+-- Needs track_drivers_setup.sql to have been run once.
+begin;
+
+do $$ begin
+  if to_regclass('public.track_drivers') is null then
+    raise exception 'public.track_drivers not found - run track_drivers_setup.sql once in the SQL Editor first';
+  end if;
+end $$;
+
+create temporary table incoming (
+  sort_name text primary key, last_name text, first_name text,
+  events int, entries int, first_seen date, last_seen date) on commit drop;
+insert into incoming values
+{values};
+
+create temporary table run_stats (names_added int default 0, drivers_linked int default 0) on commit drop;
+insert into run_stats default values;
+
+-- 1. New names into liverc_names (names already there are left alone)
+with added as (
   insert into public.liverc_names (sort_name, last_name, first_name)
   select i.sort_name, i.last_name, i.first_name from incoming i
-  where not exists (select 1 from public.liverc_names x
-                    where upper(regexp_replace(trim(x.sort_name), '\\s+', ' ', 'g')) = i.sort_name)
+  where not exists (select 1 from public.liverc_names x where {MATCH})
   on conflict (sort_name) do nothing
   returning 1
 )
-select (select count(*) from incoming)                                as names_from_liverc,
-       (select count(*) from added)                                   as added,
-       (select count(*) from incoming) - (select count(*) from added) as already_there,
-       (select count(*) from public.liverc_names)
-         + (select count(*) from added)                               as total_in_table_now;
+update run_stats set names_added = (select count(*) from added);
+
+-- 1b. Racers who were added at the kiosk and are now in LiveRC: no longer "kiosk" names
+do $do$ begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'liverc_names' and column_name = 'added_from') then
+    execute $q$ update public.liverc_names x set added_from = 'liverc'
+                from incoming i where x.added_from = 'kiosk' and {MATCH} $q$;
+  end if;
+end $do$;
+
+-- 2. Which kiosk track is this LiveRC site?
+create temporary table this_track on commit drop as
+select id, name from public.tracks
+where lower(liverc_subdomain) = {q(track)}
+   or lower(name) = lower({q(kiosk_track or track)})
+order by (lower(liverc_subdomain) = {q(track)}) desc nulls last
+limit 1;
+
+do $$ begin
+  if not exists (select 1 from this_track) then
+    raise exception 'No kiosk track matches LiveRC site "{track}". Re-run with --track "<track name as on the admin page>"';
+  end if;
+end $$;
+
+update public.tracks set liverc_subdomain = {q(track)}
+where id = (select id from this_track) and liverc_subdomain is distinct from {q(track)};
+
+-- 3. Link every driver to this track
+with linked as (
+  insert into public.track_drivers (track_id, liverc_name, events, entries, first_seen, last_seen, updated_at)
+  select t.id, l.sort_name, i.events, i.entries, i.first_seen, i.last_seen, now()
+  from incoming i
+  cross join this_track t
+  join lateral (
+    select x.sort_name from public.liverc_names x
+    where {MATCH}
+    order by (upper(regexp_replace(trim(x.sort_name), '\\s+', ' ', 'g')) = i.sort_name) desc
+    limit 1
+  ) l on true
+  on conflict (track_id, liverc_name) do update set
+    events     = excluded.events,
+    entries    = excluded.entries,
+    first_seen = least(public.track_drivers.first_seen, excluded.first_seen),
+    last_seen  = greatest(public.track_drivers.last_seen, excluded.last_seen),
+    updated_at = now()
+  returning 1
+)
+update run_stats set drivers_linked = (select count(*) from linked);
+
+select (select name from this_track)                as track,
+       (select count(*) from incoming)              as names_from_liverc,
+       names_added,
+       (select count(*) from incoming) - names_added as already_there,
+       drivers_linked                               as drivers_linked_to_track,
+       (select count(*) from public.liverc_names)   as total_names_in_table
+from run_stats;
+
+commit;
 """
 open(out_sql, "w", encoding="utf-8").write(sql)
+dated = sum(1 for d in event_date.values() if d)
 print(f"Found {len(names)} driver names in {entries} class entries -> {out_sql}")
+print(f"Event dates found for {dated} of {len(event_date)} events")
 
 if out_csv:
     with open(out_csv, "w", newline="", encoding="utf-8") as fh:
@@ -240,7 +353,7 @@ if [ "$LOAD" -eq 1 ]; then
     read -r -s DB_URL; echo
   fi
   [ -n "$DB_URL" ] || die "no connection string given; the SQL file is still at $OUT"
-  echo "Loading into public.liverc_names..."
+  echo "Loading into public.liverc_names and public.track_drivers..."
   psql "$DB_URL" -v ON_ERROR_STOP=1 -X -q -P pager=off -f "$OUT"
   unset DB_URL
 fi

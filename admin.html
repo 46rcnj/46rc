@@ -188,6 +188,13 @@
         <p class="muted">Only add a name by hand if it exists in LiveRC but isn't in this week's CSV yet — spell it exactly as LiveRC does.</p>
         <p id="lrMsg" class="msg"></p>
       </div>
+      <div class="card">
+        <h2>Added at the kiosk</h2>
+        <p class="muted">Racers who weren't in the LiveRC list and created their own profile. Check the spelling matches
+          what they use on LiveRC. When a later LiveRC scan finds them, they drop off this list automatically.</p>
+        <div id="kioskNames"></div>
+        <p id="kioskNamesMsg" class="msg"></p>
+      </div>
     </div>
 
     <!-- PHOTO IMPORT -->
@@ -356,7 +363,7 @@ $('tabs').addEventListener('click', (e) => {
   const tab = e.target.closest('button')?.dataset.tab; if (!tab) return;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
-  ({ events: loadEvents, tracks: renderTracksTab, brands: renderBrands, liverc: loadLivercCount, drivers: () => searchDrivers(), photos: () => {} })[tab]?.();
+  ({ events: loadEvents, tracks: renderTracksTab, brands: renderBrands, liverc: () => { loadLivercCount(); loadKioskNames(); }, drivers: () => searchDrivers(), photos: () => {} })[tab]?.();
 });
 
 // =====================================================================
@@ -625,6 +632,32 @@ $('lrAddForm').addEventListener('submit', async (e) => {
   if (error) return msg($('lrMsg'), error.code === '23505' ? `“${n.sort_name}” is already in the list.` : error.message, 'error');
   $('lrAddForm').reset(); msg($('lrMsg'), `Added “${n.sort_name}”.`, 'ok'); loadLivercCount();
 });
+
+// ---------- names added at the kiosk ----------
+async function loadKioskNames() {
+  const { data, error } = await sb.from('liverc_names')
+    .select('sort_name,first_name,last_name,imported_at').eq('added_from', 'kiosk').order('imported_at', { ascending: false });
+  if (error) {
+    return msg($('kioskNamesMsg'), /added_from/.test(error.message) ? 'Run new_racer_setup.sql once to turn this on.' : error.message, 'error');
+  }
+  let withProfile = new Set();
+  if (data.length) {
+    const d = await sb.from('drivers').select('liverc_name').in('liverc_name', data.map((r) => r.sort_name));
+    withProfile = new Set((d.data || []).map((x) => x.liverc_name));
+  }
+  $('kioskNames').replaceChildren(...data.map((r) => h('div', { class: 'list-item' },
+    h('span', { class: 'grow' }, h('strong', {}, titleCase(`${r.first_name} ${r.last_name}`)),
+      h('span', { class: 'muted' }, `  · ${r.sort_name} · added ${new Date(r.imported_at).toLocaleDateString()}` +
+        (withProfile.has(r.sort_name) ? ' · has profile' : ''))),
+    h('button', { class: 'danger small', onclick: async () => {
+      if (withProfile.has(r.sort_name)) return msg($('kioskNamesMsg'), 'This racer has a profile — delete it on the Drivers tab first if it shouldn’t exist.', 'error');
+      if (!confirm(`Remove “${r.sort_name}”?`)) return;
+      const { error } = await sb.from('liverc_names').delete().eq('sort_name', r.sort_name);
+      if (error) fail($('kioskNamesMsg'), error); else { msg($('kioskNamesMsg'), 'Removed.', 'ok'); loadKioskNames(); loadLivercCount(); }
+    } }, 'Remove'))));
+  if (!data.length) msg($('kioskNamesMsg'), 'No kiosk-added racers right now.');
+  else msg($('kioskNamesMsg'), '');
+}
 
 // =====================================================================
 // DRIVERS
