@@ -341,10 +341,11 @@ $('evPicker').addEventListener('change', async (e) => {
 });
 
 async function loadEventData() {
-  const [ec, br] = await Promise.all([
-    sb.from('event_classes').select('classes(id,name)').eq('event_id', event.id),
+  let [ec, br] = await Promise.all([
+    sb.from('event_classes').select('classes(id,name,fixed_brand_id)').eq('event_id', event.id),
     sb.from('brands').select('id,name,sort_order').order('sort_order').order('name'),
   ]);
+  if (ec.error) ec = await sb.from('event_classes').select('classes(id,name)').eq('event_id', event.id);   // before default_brand.sql is run
   eventClasses = (ec.data || []).map((x) => x.classes).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   brands = br.data || [];
 }
@@ -442,23 +443,44 @@ function renderClasses() {
   $('classesTitle').textContent = regular ? 'Classes you’re running & chassis' : 'Classes you’re running';
   $('noClasses').classList.toggle('hidden', eventClasses.length > 0);
   const have = new Map(current.entries.map((e) => [e.class_id, e.brand_id]));
+  const defBrand = current.driver?.default_brand_id ?? null;                 // driver's saved "main" chassis
+  const fixedOf = (c) => (regular && c.fixed_brand_id) ? c.fixed_brand_id : null;   // class that always uses one brand (Box Stock → Kyosho)
   const brandOptions = (selectedId, placeholder) => [h('option', { value: '' }, placeholder),
     ...brands.map((b) => h('option', { value: b.id, selected: selectedId === b.id }, b.name))];
 
-  // "All classes" shortcut: one tick for every class, one chassis for all of them
   const multi = eventClasses.length > 1;
+  // Regular events with several classes: "All classes" ticked + ONE main chassis; the per-class list
+  // only appears when the driver unticks it. Other cases keep the original behaviour.
+  const collapsible = regular && multi;
+
+  // Start collapsed unless this driver already saved different chassis per class at this event.
+  const normalClasses = eventClasses.filter((c) => !fixedOf(c));
+  let mainInit = defBrand, startAll = true;
+  if (collapsible && current.entries.length) {
+    const used = new Set(normalClasses.map((c) => have.get(c.id)));
+    const coversAll = eventClasses.every((c) => have.has(c.id));
+    const single = used.size === 1 && [...used][0] != null;
+    startAll = coversAll && (normalClasses.length === 0 || single);
+    if (single) mainInit = [...used][0];
+  }
+
   const allCb = h('input', { type: 'checkbox' });
-  const allSel = regular ? h('select', { 'data-all': '1' }, brandOptions(null, 'Same chassis for all my classes…')) : null;
+  const allSel = regular ? h('select', { 'data-all': '1' }, brandOptions(mainInit, collapsible ? 'Choose my main chassis…' : 'Same chassis for all my classes…')) : null;
   const allRow = multi ? h('div', { class: 'class-row', 'data-all-row': '1' }, h('label', { class: 'toggle' }, allCb, 'All classes'), allSel) : null;
+  const allMode = () => collapsible && allCb.checked;
 
   const rows = eventClasses.map((c) => {
-    const cb = h('input', { type: 'checkbox', value: c.id, checked: have.has(c.id) });
-    const sel = regular ? h('select', { 'data-class': c.id }, brandOptions(have.get(c.id), 'Choose chassis…')) : null;
+    const fixed = fixedOf(c);
+    const on0 = collapsible && startAll ? true : have.has(c.id);
+    const brand0 = fixed ?? have.get(c.id) ?? (collapsible && startAll ? mainInit : null);
+    const cb = h('input', { type: 'checkbox', value: c.id, checked: on0 });
+    const sel = regular ? h('select', { 'data-class': c.id }, brandOptions(brand0, 'Choose chassis…')) : null;
+    if (sel && fixed) sel.disabled = true;              // fixed-brand class: shown, not editable
     const row = h('div', { class: 'class-row' }, h('label', { class: 'toggle' }, cb, c.name), sel);
     row.sync = () => { row.classList.toggle('on', cb.checked); if (sel) sel.classList.toggle('hidden', !cb.checked); };
-    row.cb = cb; row.sel = sel;
+    row.cb = cb; row.sel = sel; row.fixed = fixed;
     cb.addEventListener('change', () => {
-      if (cb.checked && sel && !sel.value && allSel?.value) sel.value = allSel.value;   // new ticks inherit the "all" chassis
+      if (cb.checked && sel && !sel.value) sel.value = fixed ?? allSel?.value ?? defBrand ?? '';   // new ticks inherit the main chassis
       row.sync(); syncAll();
       if (cb.checked && sel && !sel.value) sel.focus();
     });
@@ -466,29 +488,64 @@ function renderClasses() {
     return row;
   });
 
+  // Applies the main chassis to every ticked class (fixed-brand classes keep theirs)
+  const applyMain = () => rows.forEach((r) => {
+    if (!r.sel) return;
+    r.sel.value = r.fixed ?? (r.cb.checked && allSel.value ? allSel.value : r.sel.value);
+  });
+
   function syncAll() {
-    if (!multi) return;
+    if (!multi || collapsible) return;               // collapsible mode: "All classes" is a switch, not a mirror
     allCb.checked = rows.every((r) => r.cb.checked);
     allRow.classList.toggle('on', allCb.checked);
-    // If every ticked class uses the same chassis, show it in the "all" dropdown
-    if (allSel) {
+    if (allSel) {                                    // if every ticked class uses the same chassis, show it
       const picked = [...new Set(rows.filter((r) => r.cb.checked).map((r) => r.sel.value))];
       if (picked.length === 1 && picked[0]) allSel.value = picked[0];
     }
   }
+  const box = h('div', { id: 'classRows' }, ...rows);
+  function showMode() {
+    if (!collapsible) return;
+    allRow.classList.toggle('on', allCb.checked);
+    box.classList.toggle('hidden', allCb.checked);          // ticked: hide the per-class list
+    allSel.classList.toggle('hidden', !allCb.checked);      // unticked: main dropdown tucked away (value kept)
+  }
   allCb.addEventListener('change', () => {
-    rows.forEach((r) => { r.cb.checked = allCb.checked; if (r.cb.checked && r.sel && !r.sel.value && allSel?.value) r.sel.value = allSel.value; r.sync(); });
-    syncAll();
+    if (collapsible) {
+      if (allCb.checked) { rows.forEach((r) => { r.cb.checked = true; r.sync(); }); applyMain(); }
+      showMode();                                            // unticked: list appears, ticks/chassis stay for editing
+    } else {
+      rows.forEach((r) => { r.cb.checked = allCb.checked; if (r.cb.checked && r.sel && !r.sel.value && allSel?.value) r.sel.value = allSel.value; r.sync(); });
+      syncAll();
+    }
   });
   allSel?.addEventListener('change', () => {
     if (!allSel.value) return;
+    if (collapsible) { if (allCb.checked) applyMain(); return; }
     if (!rows.some((r) => r.cb.checked)) { allCb.checked = true; rows.forEach((r) => { r.cb.checked = true; r.sync(); }); }
     rows.forEach((r) => { if (r.cb.checked) r.sel.value = allSel.value; });
     syncAll();
   });
-  syncAll();
 
-  $('classList').replaceChildren(...[allRow, ...rows].filter(Boolean));
+  if (collapsible) { allCb.checked = startAll; if (startAll && allSel.value) applyMain(); showMode(); }
+  else syncAll();
+
+  // Chassis to remember as this driver's default ("main") brand when saving
+  current.mainBrand = () => {
+    if (!regular) return null;
+    if (allMode()) return allSel.value ? Number(allSel.value) : null;
+    if (defBrand) return defBrand;
+    const pick = (list) => list.map((r) => Number(r.sel.value)).filter(Boolean);
+    const ticked = rows.filter((r) => r.cb.checked && r.sel);
+    let pool = pick(ticked.filter((r) => !r.fixed));                 // fixed-brand classes only count if that's all they run
+    if (!pool.length) pool = pick(ticked);
+    const n = {}; pool.forEach((id) => { n[id] = (n[id] || 0) + 1; });
+    const top = Object.keys(n).sort((x, y) => n[y] - n[x])[0];
+    return top ? Number(top) : null;
+  };
+  current.needMain = () => allMode() && !allSel.value && rows.some((r) => r.cb.checked && !r.fixed);
+
+  $('classList').replaceChildren(...[allRow, collapsible ? box : null, ...(collapsible ? [] : rows)].filter(Boolean));
 }
 $('backBtn').addEventListener('click', () => show('search'));
 
@@ -508,6 +565,7 @@ $('profileForm').addEventListener('submit', async (e) => {
   });
   const chosen = picks.filter((p) => p.on);
   if (event.race_type === 'Regular') {
+    if (current.needMain?.()) return setMsg($('saveMsg'), 'Please choose your main chassis, or untick “All classes” to pick per class.', true);
     const missing = chosen.find((p) => !p.brand_id);
     if (missing) return setMsg($('saveMsg'), 'Please choose a chassis for each class you ticked.', true);
   }
@@ -517,6 +575,8 @@ $('profileForm').addEventListener('submit', async (e) => {
     const base = { liverc_name: r.sort_name, first_name: r.first_name, last_name: r.last_name,
                    hometown: $('pHometown').value.trim() || null, state: $('pState').value.trim() || null,
                    sponsors: $('pSponsors').value.trim() || null };
+    const mainBrand = current.mainBrand?.();
+    if (mainBrand) base.default_brand_id = mainBrand;     // remembered for next time and for the OBS ticker
     let { data: drv, error } = await sb.from('drivers').upsert(base, { onConflict: 'liverc_name' }).select().single();
     if (error) throw error;
 
