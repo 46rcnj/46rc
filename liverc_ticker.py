@@ -1962,7 +1962,9 @@ class TickerHandler(BaseHTTPRequestHandler):
             if USE_SUPABASE and _supa and ext in ("jpg", "jpeg", "png", "txt") and not stem.lower().startswith("noimage"):
                 try:
                     if ext == "txt":
-                        card = _supa.driver_card(stem)
+                        with _race_lock:
+                            _cls = race.get("class_name", "")    # chassis is chosen per class (Box Stock -> Kyosho, etc.)
+                        card = _supa.driver_card(stem, _cls)
                         data, ct = ((_card_txt(card).encode("utf-8"), "text/plain; charset=utf-8") if card else (None, None))
                     else:
                         data, ct = _supa.headshot_bytes(stem)

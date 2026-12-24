@@ -20,6 +20,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -35,7 +36,7 @@ FOUND_TTL = 300      # seconds before re-checking a driver's profile (picks up n
 MISSING_TTL = 120    # seconds before re-checking a name that wasn't found
 TIMEOUT = 5          # seconds per network request
 
-_cards = {}          # key -> (expires_at, card or None)
+_cards = {}          # (name key, class key) -> (expires_at, card or None)
 _lock = threading.Lock()
 
 
@@ -58,19 +59,37 @@ def _request(url, data=None):
         return r.read()
 
 
-def driver_card(name):
+def _class_key(class_name):
+    """'17.5 2WD Buggy (Heat 2/4)' and '17.5 2wd buggy' are the same class."""
+    c = re.sub(r"\(\s*heat\s*\d+\s*/\s*\d+\s*\)", "", (class_name or "").lower())
+    return re.sub(r"[^a-z0-9]", "", c)
+
+
+def driver_card(name, class_name=None):
     """Profile for a LiveRC name ('TOBY HAMSON' or 'HAMSON, TOBY'), or None if not found.
+    Pass the current LiveRC class name to get the chassis the driver runs IN THAT CLASS
+    (a class with a fixed brand, e.g. Box Stock -> Kyosho, wins; then the driver's entry for
+    that class; then their default brand).
     Keys: liverc_name, first_name, last_name, hometown, state, sponsors, photo_path, chassis, photo_url"""
     k = _key(name)
     if not k:
         return None
+    ck = (k, _class_key(class_name))
     now = time.time()
     with _lock:
-        hit = _cards.get(k)
+        hit = _cards.get(ck)
         if hit and hit[0] > now:
             return hit[1]
     try:
-        rows = json.loads(_request(f"{SUPABASE_URL}/rest/v1/rpc/driver_card", {"p_name": name}))
+        body = {"p_name": name}
+        if ck[1]:
+            body["p_class"] = class_name
+        try:
+            rows = json.loads(_request(f"{SUPABASE_URL}/rest/v1/rpc/driver_card", body))
+        except urllib.error.HTTPError as e:     # old driver_card(p_name) without p_class: retry without it
+            if "p_class" not in body or e.code not in (400, 404):
+                raise
+            rows = json.loads(_request(f"{SUPABASE_URL}/rest/v1/rpc/driver_card", {"p_name": name}))
         card = rows[0] if rows else None
         if card:
             card["photo_url"] = photo_url(card.get("photo_path"))
@@ -79,7 +98,7 @@ def driver_card(name):
         print(f"[headshots] lookup failed for {name!r}: {e}")
         return hit[1] if hit else None
     with _lock:
-        _cards[k] = (now + ttl, card)
+        _cards[ck] = (now + ttl, card)
     return card
 
 
